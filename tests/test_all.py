@@ -1222,6 +1222,8 @@ class OverlayFlowTests(unittest.TestCase):
         self.assertEqual(box.states[-1][0], "sent")
 
 
+@unittest.skipUnless(os.path.exists(SIM) and os.environ.get("IW_SIM") != "0",
+                     "WoW UI Simulator Forever not installed")
 class SimulatorTests(unittest.TestCase):
     """End to end in the real game UI: fire a whisper in the WoW UI Simulator,
     take a lossless screenshot, and decode the strip with the app's reader."""
