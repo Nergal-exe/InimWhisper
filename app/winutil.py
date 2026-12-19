@@ -84,6 +84,20 @@ def _client_rect(user32, hwnd):
     return (origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom)
 
 
+_front_cache = {"hwnd": None}
+
+
+def wow_in_front() -> bool:
+    """True when the WoW window is the one in front (has the keyboard)."""
+    if sys.platform != "win32":
+        return True
+    user32 = _user32()
+    hwnd = _front_cache["hwnd"]
+    if not hwnd or not user32.IsWindow(hwnd):
+        hwnd = _front_cache["hwnd"] = _wow_window()
+    return bool(hwnd) and user32.GetForegroundWindow() == hwnd
+
+
 def focus_wow() -> bool:
     """Bring the WoW window to the front. True if it was found."""
     hwnd = _wow_window()

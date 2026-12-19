@@ -25,11 +25,12 @@ from concurrent.futures import ThreadPoolExecutor
 import bridge
 import engines
 import langdetect
+import overlay
 import store
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -42,7 +43,15 @@ QUICK_REPLIES = {
            "I don't speak your language well, I'm using a translator", "Good game!"],
 }
 
-AI_FREE_TYPES = ("say", "yell", "channel")   # busy public chat: classic engines only by default
+AI_FREE_TYPES = ("say", "yell", "channel")
+
+CLASS_COLORS = {
+    "WARRIOR": "#c69b6d", "PALADIN": "#f48cba", "HUNTER": "#aad372", "ROGUE": "#fff468",
+    "PRIEST": "#ffffff", "SHAMAN": "#0070dd", "MAGE": "#3fc7eb", "WARLOCK": "#8788ee",
+    "DRUID": "#ff7c0a", "DEATHKNIGHT": "#c41e3a", "MONK": "#00ff98", "DEMONHUNTER": "#a330c9",
+    "EVOKER": "#33937f",
+}
+BNET_COLOR = "#82c5ff"   # busy public chat: classic engines only by default
 
 DEMO_LINES = [
     "M\twhisper\tWhisper\t\tPedro\tPALADIN\t\thola! vienes a la mazmorra? nos falta tanque",
@@ -64,6 +73,8 @@ class Core:
         self.demo = demo
         self.runtime = {"my_language": "en", "player": "", "locale": "", "realm": ""}
         self.translator = engines.Translator(ChainMap(self.runtime, config))
+        if not demo:
+            self.translator.load_phrases(os.path.join(os.path.dirname(store.HISTORY_PATH), "phrases.json"))
         self.history = store.History(config)
         self.events: queue.Queue = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="translate")
@@ -73,6 +84,9 @@ class Core:
         self.recent: dict = {}
         self.sent: dict[str, str] = {}   # translated reply -> what I typed
         self.reader = None
+        self.overlay = None          # the "translation ready" box (overlay.Overlay)
+        self.overlay_conv = ""       # conversation open in the addon window
+        self.requests: dict = {}     # (id, text) -> time, so a request is answered once
         self.resolve_language()
         if config.get("quick_replies") is None:
             config["quick_replies"] = QUICK_REPLIES[self.ui_language()]
@@ -114,6 +128,8 @@ class Core:
     def stop(self):
         if self.reader:
             self.reader.stop()
+        if self.overlay:
+            self.overlay.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
         try:
             self.history.save()
@@ -146,6 +162,9 @@ class Core:
 
     def emit(self, kind, **data):
         self.events.put({"t": kind, **data})
+        m = data.get("m")
+        if kind in ("msg", "upd") and m and m.get("conv") == self.overlay_conv:
+            self.push_overlay()
 
     def set_status(self, status):
         self.status = status
@@ -162,6 +181,14 @@ class Core:
             return
         if isinstance(obj, bridge.ChatLine):
             self.on_line(obj)
+        elif isinstance(obj, bridge.TranslateRequest):
+            self.on_request(obj)
+        elif isinstance(obj, bridge.WindowPlace):
+            self.on_place(obj)
+        elif isinstance(obj, bridge.DeleteConversation):
+            conv = self.history.find_conv(obj.conv)
+            if conv:
+                self.delete_conversation(conv["id"])
 
     def contact(self, conv_id):
         return (self.config.get("contacts") or {}).get(conv_id, {})
@@ -182,6 +209,8 @@ class Core:
         if line.outgoing:
             mine = self.sent.pop(line.text, None)
             self.history.update(msg, state="own", tr=mine)
+            if mine is not None and self.overlay and conv_id == self.overlay_conv:
+                self.overlay.set_state("sent")
         else:
             conv = self.history.convs[conv_id]
             if conv_id != self.active_conv or not self.window_focused:
@@ -301,6 +330,92 @@ class Core:
         self.config.setdefault("drafts", {}).pop(conv_id, None)
         return {"ok": True, "text": out, "full": full, "copied": copied, "focused": focused}
 
+    # ---- the addon window ----------------------------------------------
+
+    def on_place(self, place: bridge.WindowPlace):
+        if self.overlay:
+            self.overlay.set_place(place)
+        conv = place.conv if place.shown else ""
+        if conv != self.overlay_conv:
+            self.overlay_conv = conv
+            self.push_overlay()
+
+    def delete_conversation(self, conv_id):
+        if not self.history.delete(conv_id):
+            return False
+        self.emit("del", conv=conv_id)
+        if self.overlay_conv and self.overlay_conv.lower() == conv_id.lower():
+            self.push_overlay()
+        return True
+
+    def request_target(self, conv_id, lang):
+        """The language to translate a reply into: the one chosen in the addon
+        window, or (auto) the one this person writes in."""
+        if lang != "auto":
+            return lang if lang in langdetect.LANGUAGES else "en"
+        conv = self.history.find_conv(conv_id)
+        code = conv.get("lang") if conv else ""
+        if code in langdetect.LANGUAGES:
+            return code
+        favs = self.config.get("favorite_languages") or []
+        return favs[0] if favs else "en"
+
+    def push_overlay(self):
+        if not self.overlay:
+            return
+        conv_id = self.overlay_conv
+        if not conv_id:
+            self.overlay.set_conversation(None)
+            return
+        conv = self.history.find_conv(conv_id) or {}
+        target = self.request_target(conv_id, "auto")
+        lines = []
+        group = not conv_id.startswith("w:")   # group chats and channels: say who wrote it
+        for m in self.history.messages(conv_id)[-200:]:
+            stamp = time.strftime("%H:%M", time.localtime(m["ts"]))
+            who = (m.get("who") or "") if group else ""
+            colour = CLASS_COLORS.get(m.get("cls") or "", "") if who else ""
+            if m.get("out"):
+                lines.append(("me", m.get("tr") or m["text"], stamp, "", ""))
+            elif m.get("state") == "done" and m.get("tr"):
+                lines.append(("tr", m["tr"], stamp, who, colour))
+            elif m.get("state") in ("same", "off", "error"):
+                lines.append(("plain", m["text"], stamp, who, colour))
+        auto = "oto" if self.ui_language() == "tr" else "auto"
+        self.overlay.set_conversation({
+            "title": conv.get("title") or conv_id[2:],
+            "color": BNET_COLOR if conv.get("bnet") else CLASS_COLORS.get(conv.get("cls", ""), ""),
+            "lang": f"{auto}: {target.upper()}",
+            "lines": lines,
+        })
+
+    def on_request(self, req: bridge.TranslateRequest):
+        now = time.time()
+        key = (req.id, req.text)
+        if now - self.requests.get(key, 0) < 120:
+            return            # the same frame read twice
+        self.requests = {k: t for k, t in self.requests.items() if now - t < 120}
+        self.requests[key] = now
+        target = self.request_target(req.conv, req.lang)
+        if self.overlay:
+            self.overlay.set_state("wait", target.upper())
+        self.pool.submit(self._answer_request, req, target)
+
+    def _answer_request(self, req, target):
+        result = self.translate_reply(req.text, target)
+        out = engines.safe_for_chat(result.get("text", "")) if "error" not in result else ""
+        if not out:
+            if self.overlay:
+                self.overlay.set_state("error", result.get("error", ""))
+            return {"ok": False, "error": result.get("error", "empty")}
+        self.sent[out] = req.text
+        if len(self.sent) > 50:
+            self.sent.pop(next(iter(self.sent)))
+        copied = winutil.copy_text(f"[iw:{req.id}] {out}")
+        if self.overlay:
+            self.overlay.set_state("ready", out, result.get("back") or "")
+        return {"ok": copied, "text": out, "back": result.get("back")}
+
     def send_reply(self, conv_id, text, target):
         """Translate into one language and copy it right away."""
         text = (text or "").strip()
@@ -365,6 +480,8 @@ class Api:
             "languages": (langdetect.LANGUAGES_TR if c.ui_language() == "tr"
                           else langdetect.LANGUAGES),
             "engines": engines.describe_engines(),
+            "glossary_default": list(engines.DEFAULT_GLOSSARY),
+            "local_engines": list(engines.LOCAL_ENGINES),
             "conversations": c.history.summary(),
             "translator": c.translator.status(),
             "demo": c.demo,
@@ -381,6 +498,9 @@ class Api:
 
     def messages(self, conv_id):
         return self._core.history.messages(conv_id)
+
+    def search(self, query):
+        return self._core.history.search(str(query or "")[:80])
 
     def set_active(self, conv_id, focused=True):
         core = self._core
@@ -449,6 +569,9 @@ class Api:
         if not isinstance(new_config, dict):
             return self.get_state()
         for key, value in new_config.items():
+            if key == "glossary" and value is None:
+                core.config["glossary"] = None   # back to the built-in list
+                continue
             if key in allowed:
                 cleaned = store.clean_value(key, value)
                 if cleaned is not None:
@@ -456,6 +579,9 @@ class Api:
         store.save_config(core.config)
         core.resolve_language()
         core.translator.resting.clear()
+        if core.overlay:
+            core.overlay.set_enabled(core.config.get("overlay", True))
+            core.overlay.sound = bool(core.config.get("overlay_sound", True))
         if self._window is not None:
             try:
                 self._window.on_top = bool(core.config.get("always_on_top"))
@@ -493,8 +619,44 @@ class Api:
         self._core.history.save(force=True)
         return True
 
+    def delete_conversation(self, conv_id):
+        if not isinstance(conv_id, str):
+            return False
+        return self._core.delete_conversation(conv_id)
+
+    def export_conversation(self, conv_id, fmt="txt"):
+        """Save one conversation, with its translations, to a file the user picks."""
+        core = self._core
+        conv = core.history.find_conv(conv_id) if isinstance(conv_id, str) else None
+        if not conv or fmt not in ("txt", "html"):
+            return {"ok": False}
+        text = store.export_text(conv, core.history.messages(conv["id"]), fmt)
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in conv.get("title") or "chat")[:40]
+        name = f"InimWhisper-{safe}.{fmt}"
+        path = None
+        win = self._window
+        if win is not None:
+            try:
+                import webview
+                kind = webview.FileDialog.SAVE if hasattr(webview, "FileDialog") else webview.SAVE_DIALOG
+                chosen = win.create_file_dialog(kind, save_filename=name,
+                                                file_types=(f"{fmt.upper()} (*.{fmt})",))
+                if not chosen:
+                    return {"ok": False, "cancelled": True}
+                path = chosen if isinstance(chosen, str) else chosen[0]
+            except Exception as exc:
+                print("save dialog failed:", exc)
+        if not path:
+            folder = os.path.join(os.path.expanduser("~"), "Documents", "InimWhisper")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return {"ok": True, "path": path}
+
     def clear_history(self):
         self._core.history.clear()
+        self._core.translator.forget_phrases()
         return self.get_state()
 
     def open_link(self, url):
@@ -544,6 +706,71 @@ def cli_demo():
             print(f"[{line.label}] {line.sender}: {line.text}\n   !! {exc}")
 
 
+def take_shots(window, folder):
+    """Save pictures of the main views (for the README)."""
+    import ctypes
+    import ctypes.wintypes
+    import mss
+    from PIL import Image
+
+    os.makedirs(folder, exist_ok=True)
+    time.sleep(16)
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW(None, APP_TITLE)
+
+    def grab(name):
+        time.sleep(1.2)
+        rect = ctypes.wintypes.RECT()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect))
+        box = {"left": rect.left, "top": rect.top, "width": rect.right - rect.left, "height": rect.bottom - rect.top}
+        with mss.MSS() as sct:
+            shot = sct.grab(box)
+        Image.frombytes("RGB", shot.size, shot.rgb).save(os.path.join(folder, name))
+
+    user32.SetForegroundWindow(hwnd)
+    grab("app-reply.png")
+    window.evaluate_js("S.section='groups'; renderAll(); const g=sortedConvs('groups')[0]; if (g) openConv(g.id);")
+    grab("app-groups.png")
+    window.evaluate_js("const q=document.getElementById('search'); q.value='tank';"
+                       " q.dispatchEvent(new Event('input')); S.section='whispers'; renderAll();")
+    time.sleep(0.6)
+    window.evaluate_js("const c=sortedConvs(S.section)[0]; if (c) openConv(c.id);")
+    grab("app-search.png")
+    window.evaluate_js("const q=document.getElementById('search'); q.value=''; q.dispatchEvent(new Event('input'));"
+                       " openSettings('engines');")
+    grab("app-engines.png")
+    window.evaluate_js("openSettings('general');")
+    grab("app-settings.png")
+
+
+def overlay_demo():
+    """Show the translation box next to a pretend addon window (no WoW needed)
+    and save screenshots of each step: --overlay-demo <folder>."""
+    import mss
+    from PIL import Image
+
+    out = sys.argv[sys.argv.index("--overlay-demo") + 1] if len(sys.argv) > sys.argv.index("--overlay-demo") + 1 else "."
+    area = (100, 100, 1380, 820)
+    box = overlay.Overlay("tr", area=lambda: area, in_front=lambda: True, sound=False)
+    box.start()
+    box.ready.wait(10)
+    box.set_place(bridge.WindowPlace(True, 0.18, 0.2, 0.47, 0.53, "w:Pedro"))
+    box.set_conversation({"title": "Pedro", "color": CLASS_COLORS["PALADIN"], "lang": "oto: ES", "lines": [
+        ("tr", "selam! zindana geliyor musun? tankımız eksik", "21:04"),
+        ("me", "geliyorum 2 dk", "21:05"),
+        ("tr", "harika, girişte bekliyoruz", "21:05"),
+        ("tr", "paladinim, istersen tank olabilirim haha", "21:06")]})
+    steps = [("hint", "", ""), ("wait", "ES", ""), ("ready", "voy, dame 2 minutos", "geliyorum, bana 2 dakika ver"),
+             ("sent", "", "")]
+    with mss.MSS() as sct:
+        for i, (kind, text, back) in enumerate(steps):
+            box.set_state(kind, text, back)
+            time.sleep(1.2)
+            shot = sct.grab({"left": area[0], "top": area[1], "width": area[2] - area[0], "height": area[3] - area[1]})
+            Image.frombytes("RGB", shot.size, shot.rgb).save(os.path.join(out, f"overlay-{i}-{kind}.png"))
+    box.stop()
+
+
 def main():
     if getattr(sys, "frozen", False):
         log = open(os.path.join(store.USER_DIR, "inimwhisper.log"), "a", encoding="utf-8")
@@ -555,10 +782,17 @@ def main():
         cli_demo()
         return
 
+    if "--overlay-demo" in sys.argv:
+        overlay_demo()
+        return
+
     import webview
 
     config = store.load_config()
     core = Core(config, demo="--demo" in sys.argv)
+    core.overlay = overlay.Overlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
+    core.overlay.enabled = bool(config.get("overlay", True))
+    core.overlay.start()
     api = Api(core)
     size = config.get("window") or {}
     window = webview.create_window(
@@ -589,6 +823,9 @@ def main():
                   " status: document.getElementById('status-text').textContent,"
                   " title: document.getElementById('chat-title').textContent})")
             print("SELFCHECK", window.evaluate_js(js), flush=True)
+            window.destroy()
+        if "--shots" in sys.argv:       # README pictures from the demo: --demo --shots <folder>
+            take_shots(window, sys.argv[sys.argv.index("--shots") + 1])
             window.destroy()
 
     webview.start(started, debug="--debug" in sys.argv, private_mode=True)

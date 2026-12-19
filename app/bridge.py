@@ -8,6 +8,7 @@ or clicks to the game.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -261,6 +262,34 @@ class ChatLine:
         return "M" in self.flags
 
 
+@dataclass
+class DeleteConversation:
+    """The addon window deleted a conversation: forget its history here too."""
+    conv: str
+
+
+@dataclass
+class TranslateRequest:
+    """Text I typed in the addon window, to translate and put on the clipboard."""
+    id: int
+    conv: str       # "w:Name"
+    lang: str       # language code, or "auto": the language this person writes in
+    text: str
+
+
+@dataclass
+class WindowPlace:
+    """Where the addon window is, as parts of the game area (0..1 from the top-left)."""
+    shown: bool
+    x: float
+    y: float
+    w: float
+    h: float
+    conv: str
+    box: float = 0.0   # width of the translation box, as a part of the game area (0 = default)
+    text: int = 100    # text size of the box, in percent
+
+
 CHAT_TYPES = {"say", "yell", "whisper", "party", "raid", "guild", "officer", "instance",
               "channel"}
 
@@ -279,7 +308,39 @@ def parse_payload(text: str):
         return ChatLine(chat_type, parts[2], parts[3] if parts[3].isdigit() else "",
                         parts[4], parts[5].upper() if parts[5].isalpha() else "",
                         "".join(c for c in parts[6] if c in "OBLWM"), "\t".join(parts[7:]))
+    if kind == "T" and len(parts) >= 5:
+        req_id, conv, lang = parts[1], parts[2], parts[3]
+        text = "\t".join(parts[4:]).strip()
+        if not (req_id.isdigit() and len(req_id) <= 4 and _conv_ok(conv) and text):
+            return None
+        if lang != "auto" and not LANG_CODE.match(lang):
+            return None
+        return TranslateRequest(int(req_id), conv, lang, text[:600])
+    if kind == "D" and len(parts) >= 2:
+        return DeleteConversation(parts[1]) if _conv_ok(parts[1]) else None
+    if kind == "P" and len(parts) >= 6:
+        try:
+            x, y, w, h = (min(max(float(v), 0.0), 1.0) for v in parts[2:6])
+        except ValueError:
+            return None
+        conv = parts[6] if len(parts) > 6 and _conv_ok(parts[6]) else ""
+        box, size = 0.0, 100
+        try:
+            if len(parts) > 7 and parts[7]:
+                box = min(max(float(parts[7]), 0.0), 0.6)
+            if len(parts) > 8 and parts[8].isdigit():
+                size = min(max(int(parts[8]), 70), 180)
+        except ValueError:
+            pass
+        return WindowPlace(parts[1] == "1", x, y, w, h, conv, box, size)
     return None
+
+
+LANG_CODE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
+
+
+def _conv_ok(conv: str) -> bool:
+    return conv[:2] in ("w:", "g:", "c:") and 2 < len(conv) <= 64 and conv.isprintable()
 
 
 class BridgeReader(threading.Thread):
@@ -288,7 +349,11 @@ class BridgeReader(threading.Thread):
     "searching" - the strip hasn't been found yet (or WoW was closed),
     "connected" - the strip is on screen,
     "idle"      - the strip was found and is now hidden (the addon hides it
-                  when there is nothing to send); we keep watching that spot.
+                  when there is nothing to send); we keep watching that spot,
+    "nostrip"   - WoW is open but no strip has been seen for a while (the
+                  addon is off, or WoW runs in exclusive fullscreen),
+    "lost"      - the strip was there before and can't be found now (the UI
+                  scale or resolution changed, or something covers it).
 
     game_area() tells where the WoW window is: a (left, top, right, bottom)
     rectangle, None when WoW isn't open, or "any" when we can't tell. Only
@@ -299,6 +364,7 @@ class BridgeReader(threading.Thread):
     SEARCH_SECONDS = 1.0
     CHECK_SECONDS = 3.0
     LOST_AFTER_SECONDS = 2.5
+    HINT_AFTER_SECONDS = 20.0   # WoW open but no strip: say why it might be
     MAX_LINES_PER_SECOND = 10   # the addon sends at most ~7
 
     def __init__(self, on_payload, on_status, game_area=None):
@@ -352,6 +418,8 @@ class BridgeReader(threading.Thread):
         last_check = 0.0
         recent: list[float] = []
         status = None
+        search_since = None
+        ever_found = False
 
         def set_status(s):
             nonlocal status
@@ -362,12 +430,21 @@ class BridgeReader(threading.Thread):
         with mss.mss() as sct:
             while not self.stop_flag.is_set():
                 if lock is None:
-                    set_status("searching")
                     area = self.game_area()
+                    if area is None:
+                        search_since = None
+                    elif search_since is None:
+                        search_since = time.time()
+                    if search_since and time.time() - search_since > self.HINT_AFTER_SECONDS:
+                        set_status("lost" if ever_found else "nostrip")
+                    elif status not in ("lost", "nostrip") or area is None:
+                        set_status("searching")
                     lock = self._search(sct, area) if area is not None else None
                     if lock is None:
                         self.stop_flag.wait(self.SEARCH_SECONDS)
                         continue
+                    search_since = None
+                    ever_found = True
                     last_good = last_check = time.time()
                     set_status("connected")
 

@@ -30,6 +30,7 @@ else:
 
 CONFIG_PATH = os.path.join(USER_DIR, "config.json")
 HISTORY_PATH = os.path.join(USER_DIR, "history.json")
+PHRASES_PATH = os.path.join(USER_DIR, "phrases.json")   # translations of short replies I reuse
 
 DEFAULT_CONFIG = {
     "my_language": "auto",
@@ -44,6 +45,8 @@ DEFAULT_CONFIG = {
     "back_translate": True,
     "chat_prefix": True,
     "jump_to_wow": False,
+    "overlay": True,          # "translation ready" box next to the addon window
+    "overlay_sound": True,
     "save_history": True,
     "history_days": 30,
     "always_on_top": False,
@@ -57,6 +60,9 @@ DEFAULT_CONFIG = {
     "translate": {"whisper": True, "party": True, "raid": True, "instance": True, "guild": True,
                   "officer": True, "say": True, "yell": True, "channel": True},
     "quick_replies": None,   # filled in on first start, in the interface language
+    "glossary": None,        # game words kept as they are; None = the built-in list
+    "offline_only": False,
+    "game_terms": True,      # keep class, race, spell, zone... names as they are   # translate only with engines running on this PC
     "contacts": {},   # conversation id -> {pinned, muted, nickname, note}
     "drafts": {},
     "window": {"width": 980, "height": 640},
@@ -165,6 +171,17 @@ def clean_value(key, value):
     if key == "translate":
         return {k: bool(v) for k, v in value.items() if k in default} \
             if isinstance(value, dict) else None
+    if key == "glossary":
+        if not isinstance(value, list):
+            return None
+        out, seen = [], set()
+        for t in value:
+            if isinstance(t, str) and t.strip() and "[" not in t and "]" not in t:
+                t = " ".join(t.split())[:40]
+                if t.lower() not in seen:
+                    seen.add(t.lower())
+                    out.append(t)
+        return out[:150]
     if key == "quick_replies":
         if value is None:
             return None
@@ -194,7 +211,7 @@ def sanitize(config: dict) -> dict:
         if key in ("contacts", "drafts", "window"):
             out[key] = value if isinstance(value, dict) else copy.deepcopy(DEFAULT_CONFIG[key])
             continue
-        if key == "quick_replies" and value is None:
+        if key in ("quick_replies", "glossary") and value is None:
             out[key] = None
             continue
         cleaned = clean_value(key, value)
@@ -205,6 +222,38 @@ def sanitize(config: dict) -> dict:
 # ---------------------------------------------------------------------------
 # Conversations
 # ---------------------------------------------------------------------------
+
+def export_text(conv: dict, messages: list, fmt: str = "txt") -> str:
+    """One conversation as a plain text or HTML file: time, who, the line,
+    and its translation."""
+    import datetime
+    import html as _html
+    title = conv.get("title") or conv.get("id") or ""
+    rows = []
+    for m in messages:
+        stamp = datetime.datetime.fromtimestamp(m.get("ts") or 0).strftime("%Y-%m-%d %H:%M")
+        who = "→" if m.get("out") else (m.get("who") or title)
+        rows.append((stamp, who, m.get("text") or "", m.get("tr") or ""))
+    if fmt == "html":
+        e = _html.escape
+        body = "\n".join(
+            f"<tr><td class=t>{e(s)}</td><td class=w>{e(w)}</td><td>{e(x)}"
+            + (f"<div class=tr>{e(tr)}</div>" if tr else "") + "</td></tr>"
+            for s, w, x, tr in rows)
+        return ("<!DOCTYPE html><html><head><meta charset=utf-8>"
+                f"<title>{e(title)}</title><style>"
+                "body{font:14px system-ui,sans-serif;background:#0e1016;color:#e6e8ee;margin:24px}"
+                "h1{font-size:18px}td{padding:4px 10px;vertical-align:top;border-bottom:1px solid #222733}"
+                ".t{color:#7d8595;white-space:nowrap}.w{color:#8fd3ff;white-space:nowrap}"
+                ".tr{color:#9aa3b2;margin-top:2px}</style></head><body>"
+                f"<h1>{e(title)}</h1><table>{body}</table></body></html>")
+    lines = [title, "=" * len(title), ""]
+    for s, w, x, tr in rows:
+        lines.append(f"[{s}] {w}: {x}")
+        if tr:
+            lines.append(f"    ↳ {tr}")
+    return "\n".join(lines) + "\n"
+
 
 GROUP_LABELS = {"party": "Party", "raid": "Raid", "instance": "Instance", "guild": "Guild",
                 "officer": "Officer"}
@@ -278,6 +327,24 @@ class History:
             json.dump({"version": 1, "conversations": keep}, f, ensure_ascii=False)
         os.replace(tmp, HISTORY_PATH)
 
+    def delete(self, conv_id) -> bool:
+        """Forget one conversation and its saved messages."""
+        with self.lock:
+            if self.convs.pop(conv_id, None) is None:
+                return False
+            self._dirty = True
+        self.save(force=True)
+        return True
+
+    def find_conv(self, conv_id):
+        """The conversation with this id; ids from the addon may differ in case."""
+        with self.lock:
+            conv = self.convs.get(conv_id)
+            if conv is None and conv_id:
+                low = conv_id.lower()
+                conv = next((c for k, c in self.convs.items() if k.lower() == low), None)
+            return conv
+
     def clear(self):
         with self.lock:
             self.convs.clear()
@@ -346,6 +413,26 @@ class History:
                     "preview_out": bool(last and last["out"]),
                 })
             return out
+
+    def search(self, query, limit=200):
+        """The newest line in each conversation that has `query` in what was
+        said or in its translation: {conv_id: {"id", "text", "ts"}}."""
+        q = (query or "").strip().lower()
+        if len(q) < 2:
+            return {}
+        out = {}
+        with self.lock:
+            for conv in self.convs.values():
+                for m in reversed(conv["messages"]):
+                    said = m.get("text") or ""
+                    tr = m.get("tr") or ""
+                    if q in said.lower() or q in tr.lower():
+                        out[conv["id"]] = {"id": m["id"], "text": tr if q in tr.lower() else said,
+                                           "ts": m["ts"]}
+                        break
+                if len(out) >= limit:
+                    break
+        return out
 
     def messages(self, conv_id):
         with self.lock:

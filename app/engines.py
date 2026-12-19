@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import functools
 import re
 import threading
 import time
@@ -533,6 +534,78 @@ ENGINES = {cls.id: cls for cls in (
 
 DEFAULT_CHAIN = ["google", "mymemory", "lingva"]
 
+# Game words that should reach the other player unchanged.
+DEFAULT_GLOSSARY = [
+    "tank", "healer", "dps", "pull", "aggro", "buff", "debuff", "AoE", "DoT", "HoT", "CC", "GG",
+    "raid", "loot", "ZG", "MC", "BWL", "AQ", "Naxx", "Ony", "UBRS", "LBRS", "BRD", "RFC", "WC",
+    "SFK", "BFD", "SM", "ZF", "ST", "DM", "Strat", "Scholo", "Mara",
+]
+
+# Engines that run on this PC; "offline only" keeps to these.
+LOCAL_ENGINES = ("ollama", "lmstudio", "libretranslate", "custom")
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
+
+
+def is_local(engine) -> bool:
+    if engine.id not in LOCAL_ENGINES:
+        return False
+    url = str(engine.s.get("url", "")).strip()
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host in _LOCAL_HOSTS
+
+
+_PLACEHOLDER = re.compile(r"\[\s*(\d{1,2})\s*\]")
+
+
+def protect(text: str, terms) -> tuple[str, list[str]]:
+    """Swap glossary words for [1], [2]... which engines leave alone.
+    Returns the new text and the words, in placeholder order."""
+    if _PLACEHOLDER.search(text):
+        return text, []
+    found: list[str] = []
+
+    def swap(m):
+        if len(found) >= 20:
+            return m.group(0)
+        found.append(m.group(0))
+        return f"[{len(found)}]"
+    # item, spell and quest names in [brackets] are links in the game
+    text = _BRACKETED.sub(swap, text)
+    pattern = _term_pattern(tuple(terms or ()))
+    if pattern is not None:
+        text = pattern.sub(swap, text)
+    return text, found
+
+
+_BRACKETED = re.compile(r"\[(?!\s*\d{1,2}\s*\])[^\[\]\n]{1,80}\]")
+
+
+@functools.lru_cache(maxsize=8)
+def _term_pattern(terms):
+    words = sorted({t.strip() for t in terms if isinstance(t, str) and t.strip()}, key=len, reverse=True)
+    if not words:
+        return None
+    one = "(?:" + "|".join(re.escape(w) for w in words) + ")"
+    # names next to each other ("Restoration Shaman") stay together
+    return re.compile(r"(?<![\w\[])(" + one + r"(?:[ \t]+" + one + r")*)(?![\w\]])",
+                      re.IGNORECASE | re.UNICODE)
+
+
+def restore(text: str, found: list[str]) -> str | None:
+    """Put the glossary words back; None if an engine lost one."""
+    if not found:
+        return text
+    seen = set()
+
+    def back(m):
+        i = int(m.group(1))
+        if 1 <= i <= len(found):
+            seen.add(i)
+            return found[i - 1]
+        return m.group(0)
+    out = _PLACEHOLDER.sub(back, text)
+    return out if len(seen) == len(found) else None
+
 
 def describe_engines():
     """For the settings screen."""
@@ -567,6 +640,10 @@ class Translator:
         self.call_times: list[float] = []
         self.resting: dict[str, tuple[float, str]] = {}  # engine -> (until, why)
         self.usage: dict[str, int] = {}
+        # short replies I send again and again (quick replies, "thanks!"):
+        # their translations are kept on disk, so each costs one call ever
+        self.phrase_path: str | None = None
+        self.phrases: OrderedDict = OrderedDict()
 
     # ---- settings -----------------------------------------------------
 
@@ -582,7 +659,19 @@ class Translator:
 
     def chain(self):
         ids = [e for e in (self.config.get("engines") or DEFAULT_CHAIN) if e in ENGINES]
-        return [e for e in (self.engine(i) for i in ids) if e and e.ready()]
+        engines = [e for e in (self.engine(i) for i in ids) if e and e.ready()]
+        if self.config.get("offline_only"):
+            engines = [e for e in engines if is_local(e)]
+        return engines
+
+    @property
+    def glossary(self):
+        terms = self.config.get("glossary")
+        terms = list(DEFAULT_GLOSSARY if terms is None else terms)
+        if self.config.get("game_terms", True):
+            from gameterms import ALL_GAME_TERMS
+            terms += ALL_GAME_TERMS
+        return terms
 
     def status(self):
         now = time.time()
@@ -618,6 +707,38 @@ class Translator:
         self._store(key, result)
         return result
 
+    PHRASE_MAX_CHARS = 80
+    PHRASES_KEPT = 1000
+
+    def load_phrases(self, path):
+        self.phrase_path = path
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            for k, v in list(data.items())[-self.PHRASES_KEPT:]:
+                if isinstance(k, str) and isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v):
+                    self.phrases[k] = v
+
+    def _save_phrases(self):
+        if not self.phrase_path:
+            return
+        try:
+            tmp = self.phrase_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(dict(self.phrases), f, ensure_ascii=False)
+            os.replace(tmp, self.phrase_path)
+        except OSError:
+            pass
+
+    def forget_phrases(self):
+        with self.lock:
+            self.phrases.clear()
+            self.cache.clear()
+        self._save_phrases()
+
     def outgoing(self, text: str, target: str):
         """Translate my reply into `target`. Returns (safe_text, engine_id)."""
         text = text[:MAX_CHARS].strip()
@@ -625,9 +746,21 @@ class Translator:
         cached = self._cached(key)
         if cached:
             return cached.text, cached.engine
+        short = len(text) <= self.PHRASE_MAX_CHARS
+        pkey = f"{self.mine}|{target}|{text}"
+        with self.lock:
+            kept = self.phrases.get(pkey) if short else None
+        if kept:
+            return kept[0], kept[1]
         _, out, used = self._run(text, target, self.mine, None, None, self.mine)
         out = safe_for_chat(out)
         self._store(key, Result(out, self.mine, used))
+        if short:
+            with self.lock:
+                self.phrases[pkey] = [out, used]
+                while len(self.phrases) > self.PHRASES_KEPT:
+                    self.phrases.popitem(last=False)
+            self._save_phrases()
         return out, used
 
     def back(self, text: str, source: str):
@@ -636,8 +769,20 @@ class Translator:
         cached = self._cached(key)
         if cached:
             return cached.text
+        short = len(text) <= self.PHRASE_MAX_CHARS * 2
+        pkey = f"back|{source}|{self.mine}|{text}"
+        with self.lock:
+            kept = self.phrases.get(pkey) if short else None
+        if kept:
+            return kept[0]
         _, out, used = self._run(text, self.mine, source, None, None, source)
         self._store(key, Result(out, source, used))
+        if short:
+            with self.lock:
+                self.phrases[pkey] = [out, used]
+                while len(self.phrases) > self.PHRASES_KEPT:
+                    self.phrases.popitem(last=False)
+            self._save_phrases()
         return out
 
     # ---- internals ----------------------------------------------------
@@ -668,6 +813,8 @@ class Translator:
             engine = self.engine(force_engine)
             if not engine or not engine.ready():
                 raise NotConfigured("that engine isn't set up yet")
+            if self.config.get("offline_only") and not is_local(engine):
+                raise NotConfigured("offline only is on; this engine isn't on this PC")
             engines = [engine]
         else:
             engines = self.chain()
@@ -677,6 +824,9 @@ class Translator:
                     raise NotConfigured("AI engines are kept for whispers, groups and replies; "
                                         "turn on a free engine such as Google for channels")
         if not engines:
+            if self.config.get("offline_only"):
+                raise NotConfigured("offline only is on, but no engine on this PC is set up "
+                                    "(Ollama, LM Studio or LibreTranslate on localhost)")
             raise NotConfigured("no translation engine is set up; open Settings")
         now = time.time()
         errors = []
@@ -685,15 +835,23 @@ class Translator:
             if until > now and not force_engine:
                 errors.append(f"{engine.name}: resting ({why})")
                 continue
-            line = text
+            line, kept = protect(text, self.glossary)
             src = source
             if engine.kind == "mt":
-                line = slang.expand(text, source or guess)
+                line = slang.expand(line, source or guess)
                 if engine.id == "mymemory" and not src:
                     src = guess
             self._take_call()
             try:
                 lang, out = engine.translate(line, target, src, context)
+                if kept:
+                    fixed = restore(out or "", kept)
+                    if fixed is None:   # the engine lost a placeholder: translate as it is
+                        plain = slang.expand(text, source or guess) if engine.kind == "mt" else text
+                        self._take_call()
+                        lang, out = engine.translate(plain, target, src, context)
+                    else:
+                        out = fixed
             except RateLimited as exc:
                 self.resting[engine.id] = (time.time() + self.REST_AFTER_LIMIT, str(exc))
                 errors.append(f"{engine.name}: {exc}")
