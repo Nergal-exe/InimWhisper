@@ -1,8 +1,10 @@
 -- InimWhisper: catches chat, filters spam, adds slang hints, and shows each
 -- chat line to the desktop app as a small strip of coloured blocks.
 --
--- What this addon never does: it doesn't send addon messages, doesn't run
--- anything it reads in chat, and can't receive anything from the app.
+-- What this addon never does: it doesn't send addon messages and doesn't run
+-- anything it reads in chat. It can't receive anything from the app either:
+-- a translated reply only comes in when you paste it yourself (Ctrl+V) into
+-- the InimWhisper window (Window.lua).
 -- The desktop app only reads the strip from the screen; it never touches the
 -- game's files or memory and never types or clicks in the game.
 
@@ -11,7 +13,7 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 local BLOCK_PIXELS = 3     -- size of one block on screen, in real pixels
 local HOLD_SECONDS = 0.15  -- how long each line stays on screen
 local HELLO_SECONDS = 20   -- re-announce ourselves when chat is quiet
@@ -69,6 +71,8 @@ local TEXT = {
     forever = "", forday = " for a day", forweek = " for a week",
     yes = "on", no = "off",
     help = {
+      "/iw w - open or close the InimWhisper window (whispers and Battle.net, reply in any language)",
+      "/iw find <text> - open the window and search names and messages",
       "/iw on / off - turn sending to the app on or off",
       "/iw test - send sample messages to the app",
       "/iw gloss - slang hints on or off",
@@ -99,6 +103,8 @@ local TEXT = {
     forever = "", forday = " (1 gün)", forweek = " (1 hafta)",
     yes = "açık", no = "kapalı",
     help = {
+      "/iw w - InimWhisper penceresini aç/kapat (fısıltılar ve Battle.net, her dilde yanıt)",
+      "/iw find <metin> - pencereyi aç, isimlerde ve mesajlarda ara",
       "/iw on / off - uygulamaya gönderimi aç/kapat",
       "/iw test - uygulamaya örnek mesajlar gönder",
       "/iw gloss - argo ipuçlarını aç/kapat",
@@ -150,6 +156,7 @@ end
 -- Remove colour codes, textures and link wrappers so only readable text is sent.
 local function CleanText(text)
   text = text:gsub("|c%x%x%x%x%x%x%x%x", "")
+  text = text:gsub("|cn[^:|]*:", "")   -- colours by name, as in |cnIQ4:
   text = text:gsub("|r", "")
   text = text:gsub("|T.-|t", "")
   text = text:gsub("|A.-|a", "")
@@ -300,6 +307,17 @@ local function OnUpdate()
   end
 end
 
+-- Shared with Window.lua (the messenger window).
+InimWhisper = {
+  Enqueue = function(payload, isUrgent) Enqueue(payload, isUrgent) end,
+  Field = Field,
+  CleanText = CleanText,
+  ShortName = ShortName,
+  IsSecret = IsSecret,
+  Print = Print,
+  DB = function() return db end,
+}
+
 ------------------------------------------------------------------------
 -- Chat events
 ------------------------------------------------------------------------
@@ -323,6 +341,9 @@ local function BattleNetName(presenceID)
   return "BNet"
 end
 
+InimWhisper.ClassOf = ClassOf
+InimWhisper.BattleNetName = BattleNetName
+
 local function ChannelLabel(channelString, channelBaseName)
   local label = channelBaseName
   if type(label) ~= "string" or label == "" then
@@ -330,6 +351,8 @@ local function ChannelLabel(channelString, channelBaseName)
   end
   return (label:gsub("%s*%-.*$", "")) -- "Trade - City" -> "Trade"
 end
+
+InimWhisper.ChannelLabel = ChannelLabel
 
 local function OnChat(event, text, sender, _, channelString, _, _, _, channelNumber,
                       channelBaseName, _, _, guid, presenceID)
@@ -457,7 +480,12 @@ SLASH_INIMWHISPER2 = "/inimwhisper"
 SlashCmdList.INIMWHISPER = function(input)
   local cmd, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = (cmd or ""):lower()
-  if cmd == "on" or cmd == "off" then
+  if (cmd == "w" or cmd == "window") and InimWhisperWindow then
+    InimWhisperWindow.Toggle()
+  elseif (cmd == "find" or cmd == "ara") and InimWhisperWindow then
+    InimWhisperWindow.Show()
+    InimWhisperWindow.Search(rest)
+  elseif cmd == "on" or cmd == "off" then
     db.enabled = (cmd == "on")
     if db.enabled then bridge:Show() else bridge:Hide() end
     Print(L(cmd))

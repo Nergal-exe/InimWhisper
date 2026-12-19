@@ -23,7 +23,7 @@ F.PRESETS = {
     { "recruiting" }, { "is recruiting" }, { "guild", "recruit" }, { "discord.gg" },
   },
 }
-F.PRESET_DEFAULTS = { sellers = true, gold = true, recruit = false }
+F.PRESET_DEFAULTS = { sellers = true, gold = true, recruit = false, repeats = true }
 
 local PUBLIC = { CHAT_MSG_CHANNEL = true, CHAT_MSG_SAY = true, CHAT_MSG_YELL = true }
 
@@ -110,6 +110,24 @@ function F.RemoveKeyword(word)
   return false
 end
 
+-- The same line from the same person again within 5 minutes. The game asks
+-- once per chat window for the same line, so asks within half a second get
+-- the first answer.
+local seen, seenCount = {}, 0
+local function Repeated(sender, lower)
+  local key = tostring(sender or "") .. "\001" .. lower
+  local now = (GetTime and GetTime()) or Now()
+  local e = seen[key]
+  if e and now - e.at < 0.5 then return e.hide end
+  local hide = e ~= nil and now - e.at < 300
+  if not e then
+    seenCount = seenCount + 1
+    if seenCount > 600 then seen, seenCount = {}, 1 end
+  end
+  seen[key] = { at = now, hide = hide }
+  return hide
+end
+
 local function HasAll(lower, words)
   for _, w in ipairs(words) do
     if not lower:find(w, 1, true) then return false end
@@ -127,6 +145,7 @@ function F.ShouldHide(event, text, sender)
   for _, w in ipairs(db.keywords) do
     if lower:find(w, 1, true) then return true, "keyword" end
   end
+  if db.presets.repeats and Repeated(sender, lower) then return true, "repeat" end
   for name, rules in pairs(F.PRESETS) do
     if db.presets[name] then
       for _, words in ipairs(rules) do

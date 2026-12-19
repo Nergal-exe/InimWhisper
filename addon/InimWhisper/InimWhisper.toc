@@ -1,13 +1,15 @@
 ## Interface: 16001
 ## Title: |cff8fd3ffInimWhisper|r
-## Notes: Read and answer chat in any language with the free InimWhisper desktop app. Spam filter, block list and slang hints work on their own.
-## Notes-trTR: Her dildeki sohbeti ücretsiz InimWhisper masaüstü uygulamasıyla okuyun ve yanıtlayın. Spam filtresi, engel listesi ve argo ipuçları tek başına da çalışır.
+## Notes: Read and answer chat in any language with the free InimWhisper desktop app. /iw w opens the messenger window. Spam filter, block list and slang hints work on their own.
+## Notes-trTR: Her dildeki sohbeti ücretsiz InimWhisper masaüstü uygulamasıyla okuyun ve yanıtlayın. /iw w mesaj penceresini açar. Spam filtresi, engel listesi ve argo ipuçları tek başına da çalışır.
 ## IconTexture: Interface\AddOns\InimWhisper\logo
 ## Author: InimWhisper
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: InimWhisperDB
+## SavedVariablesPerCharacter: InimWhisperCharDB
 
 Encoder.lua
 Gloss.lua
 Filter.lua
 InimWhisper.lua
+Window.lua

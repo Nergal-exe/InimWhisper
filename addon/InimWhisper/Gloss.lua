@@ -89,7 +89,7 @@ end
 function G.Hint(text, lang)
   if type(text) ~= "string" or text == "" or #text > 600 then return nil end
   local turkish = lang == "tr"
-  local clean = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1")
+  local clean = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1")
   local seen, hints = {}, {}
   for word in Lower(clean):gmatch("[^%s%p%d]+") do
     local entry = FOREIGN[word]
