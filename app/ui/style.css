@@ -151,6 +151,8 @@ svg { width: 18px; height: 18px; fill: currentColor; }
 }
 .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); flex: none; }
 .status.connected .dot { background: var(--ok); }
+.status.warn .dot { background: #f0a440; }
+.status.warn { cursor: help; }
 .status-engine { margin-left: auto; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- conversation ---------- */
@@ -360,3 +362,7 @@ svg { width: 18px; height: 18px; fill: currentColor; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* chat search */
+.contact .preview.hit { color: var(--gold); }
+.msg.found { box-shadow: inset 0 0 0 1px var(--gold); background: var(--mention); }

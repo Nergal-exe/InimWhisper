@@ -33,7 +33,7 @@ const SECTION_COLOUR = { whispers: "var(--c-whisper)", groups: "var(--c-party)",
 const S = {
   api: null, cfg: {}, uiLang: "en", my: "en", player: "", status: "starting", demo: false,
   languages: {}, engines: [], convs: new Map(), msgs: new Map(), active: null,
-  section: "whispers", search: "", translated: 0, chain: [], resting: {},
+  section: "whispers", search: "", hits: {}, translated: 0, chain: [], resting: {},
   sendBusy: false, targets: new Map(), lastOriginal: "",
 };
 
@@ -78,6 +78,7 @@ function applyState(st) {
   S.status = st.status || S.status;
   S.languages = st.languages;
   S.engines = st.engines;
+  S.glossaryDefault = st.glossary_default || [];
   S.demo = st.demo;
   S.chain = st.translator.chain;
   S.resting = st.translator.resting;
@@ -114,6 +115,11 @@ function handleEvent(ev) {
   if (ev.t === "status") { S.status = ev.status; renderStatus(); }
   else if (ev.t === "hello") { S.player = ev.player; S.my = ev.my_language; renderStatus(); renderLangbar(); }
   else if (ev.t === "notify") { playSound(S.cfg.sound); }
+  else if (ev.t === "del") {
+    S.convs.delete(ev.conv); S.msgs.delete(ev.conv);
+    if (S.active === ev.conv) { S.active = null; $("results").hidden = true; }
+    renderAll();
+  }
   else if (ev.t === "msg" || ev.t === "upd") {
     if (ev.conv) S.convs.set(ev.conv.id, ev.conv);
     if (ev.t === "upd" && ev.m.state === "done") S.translated += 1;
@@ -172,7 +178,7 @@ function sortedConvs(section) {
     .filter((c) => {
       if (!q) return true;
       const cc = contactCfg(c.id);
-      return [c.title, cc.nickname, cc.note, c.preview].some((s) => (s || "").toLowerCase().includes(q));
+      return [c.title, cc.nickname, cc.note, c.preview].some((s) => (s || "").toLowerCase().includes(q)) || !!S.hits[c.id];
     })
     .sort((a, b) => (!!contactCfg(b.id).pinned - !!contactCfg(a.id).pinned) || b.last - a.last);
 }
@@ -220,7 +226,9 @@ function renderContacts() {
     },
     h("span", { class: "name", text: displayName(c) }),
     h("span", { class: "time", text: c.last ? fmtTime(c.last) : "" }),
-    h("span", { class: "preview", text: (c.preview_out ? T("you") + ": " : "") + (c.preview || "") }),
+    S.hits[c.id] && S.search.trim()
+      ? h("span", { class: "preview hit", text: "🔍 " + S.hits[c.id].text })
+      : h("span", { class: "preview", text: (c.preview_out ? T("you") + ": " : "") + (c.preview || "") }),
     h("span", { class: "badges" },
       cc.pinned ? h("span", { class: "flag", title: T("pin"), text: "▲" }) : null,
       cc.muted ? h("span", { class: "flag", title: T("mute"), text: "◌" }) : null,
@@ -233,7 +241,9 @@ function renderStatus() {
   const box = $("status");
   const connected = ["connected", "idle", "demo"].includes(S.status);
   box.classList.toggle("connected", connected);
-  let text = T(["connected", "idle", "demo", "searching"].includes(S.status) ? S.status : "starting");
+  let text = T(["connected", "idle", "demo", "searching", "lost", "nostrip"].includes(S.status) ? S.status : "starting");
+  box.classList.toggle("warn", ["lost", "nostrip"].includes(S.status));
+  box.title = ["lost", "nostrip"].includes(S.status) ? T(S.status + "Help") : "";
   if (S.translated) text += " · " + T("translatedCount", S.translated);
   $("status-text").textContent = text;
   const resting = Object.keys(S.resting || {});
@@ -257,7 +267,20 @@ function contactMenu(c, x, y) {
     } },
     { sep: true },
     { label: T("markRead"), run: () => { c.unread = 0; S.api.set_active(S.active, document.hasFocus()); renderSections(); renderContacts(); } },
+    { sep: true },
+    { label: T("exportTxt"), run: () => exportConv(c, "txt") },
+    { label: T("exportHtml"), run: () => exportConv(c, "html") },
+    { sep: true },
+    { label: T("deleteConv"), run: () => {
+      if (confirm(T("deleteConvConfirm", c.title))) S.api.delete_conversation(c.id);
+    } },
   ]);
+}
+
+async function exportConv(c, fmt) {
+  const r = await S.api.export_conversation(c.id, fmt);
+  if (r && r.ok) alert(T("exported", r.path));
+  else if (r && !r.cancelled) alert(T("exportFailed"));
 }
 
 async function setContact(id, field, value) {
@@ -362,10 +385,17 @@ function renderLog() {
   for (const m of S.msgs.get(S.active) || []) {
     if (hiddenLine(m)) continue;
     if (!prev || fmtDay(prev.ts) !== fmtDay(m.ts)) log.append(h("div", { class: "day", text: fmtDay(m.ts) }));
-    log.append(messageNode(m, prev));
+    const node = messageNode(m, prev);
+    const q = S.search.trim().toLowerCase();
+    if (q.length >= 2 && ((m.text || "").toLowerCase().includes(q) || (m.tr || "").toLowerCase().includes(q))) {
+      node.classList.add("found");
+    }
+    log.append(node);
     prev = m;
   }
   log.scrollTop = log.scrollHeight;
+  const hit = S.hits[S.active] && S.search.trim() ? log.querySelectorAll(".msg.found") : [];
+  if (hit.length) hit[hit.length - 1].scrollIntoView({ block: "center" });
 }
 
 function isFirst(m, prev) {
@@ -712,6 +742,17 @@ function pageGeneral(box) {
 
 function pageEngines(box) {
   box.append(h("p", { text: T("enginesIntro") }));
+  box.append(checkbox(T("offlineOnly"), () => !!draft.offline_only, (v) => { draft.offline_only = v; renderSettings(); }));
+  if (draft.offline_only) box.append(h("p", { class: "hint", text: T("offlineOnlyHelp") }));
+  box.append(checkbox(T("gameTerms"), () => draft.game_terms !== false, (v) => { draft.game_terms = v; }));
+  box.append(h("p", { class: "hint", text: T("gameTermsHelp") }));
+  const terms = draft.glossary == null ? (S.glossaryDefault || []) : draft.glossary;
+  box.append(field(T("glossary"), h("textarea", {
+    value: terms.join(", "),
+    oninput: (e) => { draft.glossary = e.target.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 150); },
+  }), T("glossaryHelp")));
+  box.append(h("div", { class: "actions", style: "margin:2px 0 14px" }, h("button", { type: "button", class: "btn ghost small", text: T("glossaryReset"),
+    onclick: () => { draft.glossary = null; renderSettings(); } })));
   draft.engine_settings = draft.engine_settings || {};
   const order = [...(draft.engines || [])];
   const all = [...order.map((id) => S.engines.find((e) => e.id === id)).filter(Boolean),
@@ -775,6 +816,8 @@ function pageReplies(box) {
   box.append(checkbox(T("chatPrefix"), () => draft.chat_prefix !== false, (v) => { draft.chat_prefix = v; }));
   box.append(checkbox(T("backTranslate"), () => draft.back_translate !== false, (v) => { draft.back_translate = v; }));
   box.append(checkbox(T("jumpToWow"), () => !!draft.jump_to_wow, (v) => { draft.jump_to_wow = v; }));
+  box.append(checkbox(T("overlay"), () => draft.overlay !== false, (v) => { draft.overlay = v; }));
+  box.append(checkbox(T("overlaySound"), () => draft.overlay_sound !== false, (v) => { draft.overlay_sound = v; }));
   box.append(field(T("quickReplies"), h("textarea", {
     value: (draft.quick_replies || []).join("\n"),
     oninput: (e) => { draft.quick_replies = e.target.value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 10); },
@@ -837,7 +880,17 @@ function bindStatic() {
     document.body.dataset.theme = S.cfg.theme || "midnight";
     document.documentElement.style.setProperty("--scale", S.cfg.font_scale || 1);
   });
-  $("search").addEventListener("input", (e) => { S.search = e.target.value; renderContacts(); });
+  let searchTimer = null;
+  $("search").addEventListener("input", (e) => {
+    S.search = e.target.value;
+    renderContacts();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {   // words inside the messages too
+      const q = S.search.trim();
+      S.hits = q.length >= 2 ? (await S.api.search(q)) || {} : {};
+      renderContacts();
+    }, 200);
+  });
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); sendReply(); });
   $("reply").addEventListener("input", (e) => {
     clearTimeout(draftTimer);

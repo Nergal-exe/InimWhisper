@@ -81,11 +81,21 @@
     }
     async get_state() {
       return { version: "mock", config: this.config, my_language: MINE, ui_language: this.config.ui_language === "en" ? "en" : "tr",
-        player: "Inim", status: "starting", languages: LANGS, engines: ENGINES,
+        player: "Inim", status: "starting", languages: LANGS, engines: ENGINES, glossary_default: ["tank", "healer", "ZG"],
         conversations: [...this.convs.values()].map((c) => ({ ...c })), translator: { chain: this.config.engines, resting: {}, usage: {} }, demo: false };
     }
     async poll() { const e = this.events; this.events = []; return e; }
     async messages(id) { return (this.msgs.get(id) || []).map((m) => ({ ...m })); }
+    async search(q) {
+      q = (q || "").trim().toLowerCase();
+      const out = {};
+      if (q.length < 2) return out;
+      for (const [id, list] of this.msgs) {
+        const m = [...list].reverse().find((x) => (x.text || "").toLowerCase().includes(q) || (x.tr || "").toLowerCase().includes(q));
+        if (m) out[id] = { id: m.id, text: (m.tr || "").toLowerCase().includes(q) ? m.tr : m.text, ts: m.ts };
+      }
+      return out;
+    }
     async set_active(id, focused) { this.active = id; const c = this.convs.get(id); if (c && focused) c.unread = 0; return true; }
     async translator_status() { return { chain: this.config.engines, resting: {}, usage: {} }; }
     _tr(text, target) {
@@ -122,6 +132,7 @@
     async set_contact(id, field, value) { const e = this.config.contacts[id] = this.config.contacts[id] || {}; if (!value) delete e[field]; else e[field] = value; return true; }
     async save_draft() { return true; }
     async flush() { return true; }
+    async export_conversation() { return { ok: true, path: "C:/Users/you/Documents/InimWhisper/chat.txt" }; }
     async clear_history() { this.convs.clear(); this.msgs.clear(); return this.get_state(); }
     async open_link() { return true; }
     async focus_wow() { return false; }
