@@ -571,11 +571,6 @@ tests/                    test suite
 InimWhisper is free software: you can redistribute it and/or modify it under
 the terms of the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
-- The idea of passing chat through a screen strip comes from
-  [Forever Translate](https://github.com/nifflas3092/forever-translate) (MIT).
-- Many messenger features were inspired by
-  [Whisper Messenger](https://www.curseforge.com/wow/addons/whisper-messenger).
-
 World of Warcraft and Blizzard Entertainment are trademarks or registered
 trademarks of Blizzard Entertainment, Inc. InimWhisper is not affiliated with
 or endorsed by Blizzard Entertainment.
