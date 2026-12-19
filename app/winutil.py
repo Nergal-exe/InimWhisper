@@ -1,4 +1,4 @@
-"""Small Windows helpers: switch to the WoW window, find where it is on the
+"""Small Windows helpers (macutil.py has the Mac versions): switch to the WoW window, find where it is on the
 screen, copy text, flash our own taskbar button, read the Windows display
 language, and lock API keys with Windows' own per-user encryption (DPAPI).
 
@@ -246,3 +246,21 @@ def unprotect(text: str) -> str:
         return _dpapi(base64.b64decode(text[len(PROTECTED_PREFIX):]), False).decode("utf-8")
     except (OSError, ValueError):
         return ""
+
+
+# ---------------------------------------------------------------------------
+# Where the translation box goes, and how the strip reader captures
+# ---------------------------------------------------------------------------
+
+def wow_screen_area():
+    """WoW's window on the screen, for placing the translation box."""
+    return wow_area()
+
+
+capture = None   # Windows: the reader uses mss on the WoW window's rectangle
+
+
+# On a Mac the same names come from macutil.py.
+if sys.platform == "darwin":
+    from macutil import (PROTECTED_PREFIX, capture, copy_text, flash_window, focus_wow,  # noqa: F401,E402
+                         protect, unprotect, windows_language, wow_area, wow_in_front, wow_screen_area)

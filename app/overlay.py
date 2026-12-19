@@ -83,7 +83,7 @@ class Overlay(threading.Thread):
     """Runs its own Tk loop on its own thread; every method here is safe to
     call from any thread."""
 
-    def __init__(self, ui_language="tr", area=winutil.wow_area, in_front=winutil.wow_in_front,
+    def __init__(self, ui_language="tr", area=winutil.wow_screen_area, in_front=winutil.wow_in_front,
                  sound=True):
         super().__init__(daemon=True, name="overlay")
         self.words = WORDS.get(ui_language, WORDS["en"])

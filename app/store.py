@@ -1,8 +1,9 @@
 """Settings and conversation history.
 
-Settings live in config.json next to the app. API keys in it are encrypted
-with Windows' per-user encryption (DPAPI): only your Windows account on this
-PC can read them. Whisper history (if you keep
+Settings live in config.json next to the app (on a Mac: in
+~/Library/Application Support/InimWhisper). API keys in it are encrypted with
+Windows' per-user encryption (DPAPI) or kept in the macOS Keychain: only your
+user account on this computer can read them. Whisper history (if you keep
 "Save whisper history" on) lives in history.json next to it; group and
 channel chat is never written to disk. Both stay on your PC.
 """
@@ -21,7 +22,12 @@ from engines import DEFAULT_CHAIN
 
 SECRET_FIELDS = ("key",)
 
-if getattr(sys, "frozen", False):
+if getattr(sys, "frozen", False) and sys.platform == "darwin":
+    # a Mac app can't write inside its own bundle: ~/Library/Application Support
+    USER_DIR = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "InimWhisper")
+    os.makedirs(USER_DIR, exist_ok=True)
+    RESOURCES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+elif getattr(sys, "frozen", False):
     USER_DIR = os.path.dirname(os.path.abspath(sys.executable))
     RESOURCES = getattr(sys, "_MEIPASS", USER_DIR)
 else:
@@ -52,6 +58,7 @@ DEFAULT_CONFIG = {
     "always_on_top": False,
     "opacity": 1.0,
     "font_scale": 1.0,
+    "chat_scale": 1.0,
     "theme": "midnight",
     "sound": "chime",
     "sound_groups": False,
@@ -118,7 +125,7 @@ def save_config(config: dict):
 # Validation: every value that reaches config.json is checked here
 # ---------------------------------------------------------------------------
 
-RANGES = {"history_days": (1, 3650), "opacity": (0.3, 1.0), "font_scale": (0.7, 1.6)}
+RANGES = {"history_days": (1, 3650), "opacity": (0.3, 1.0), "font_scale": (0.7, 1.6), "chat_scale": (0.7, 2.0)}
 CHOICES = {"theme": ("midnight", "daylight"), "sound": ("none", "chime", "ping", "bell", "whisper"),
            "ui_language": ("auto", "tr", "en")}
 URL_FIELDS = ("url",)
@@ -336,13 +343,17 @@ class History:
         self.save(force=True)
         return True
 
-    def find_conv(self, conv_id):
-        """The conversation with this id; ids from the addon may differ in case."""
+    def find_conv(self, conv_id, loose=False):
+        """The conversation with this id; ids from the addon may differ in case.
+        loose: the addon gives each group its own id ("g:party:1734600000");
+        the app keeps one party conversation, so fall back to "g:party"."""
         with self.lock:
             conv = self.convs.get(conv_id)
             if conv is None and conv_id:
                 low = conv_id.lower()
                 conv = next((c for k, c in self.convs.items() if k.lower() == low), None)
+            if conv is None and loose and conv_id and conv_id.startswith("g:") and conv_id.count(":") == 2:
+                return self.find_conv(conv_id.rsplit(":", 1)[0])
             return conv
 
     def clear(self):

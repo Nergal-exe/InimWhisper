@@ -30,7 +30,7 @@ import store
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -122,7 +122,8 @@ class Core:
             self.set_status("demo")
             threading.Thread(target=self._demo_feed, daemon=True).start()
         else:
-            self.reader = bridge.BridgeReader(self.on_payload, self.set_status, winutil.wow_area)
+            self.reader = bridge.BridgeReader(self.on_payload, self.set_status, winutil.wow_area,
+                                             capture=winutil.capture)
             self.reader.start()
 
     def stop(self):
@@ -336,6 +337,8 @@ class Core:
         if self.overlay:
             self.overlay.set_place(place)
         conv = place.conv if place.shown else ""
+        if conv.startswith("g:") and conv.count(":") == 2:
+            conv = conv.rsplit(":", 1)[0]   # one group of the addon's -> the app's party chat
         if conv != self.overlay_conv:
             self.overlay_conv = conv
             self.push_overlay()
@@ -353,7 +356,7 @@ class Core:
         window, or (auto) the one this person writes in."""
         if lang != "auto":
             return lang if lang in langdetect.LANGUAGES else "en"
-        conv = self.history.find_conv(conv_id)
+        conv = self.history.find_conv(conv_id, loose=True)
         code = conv.get("lang") if conv else ""
         if code in langdetect.LANGUAGES:
             return code
@@ -367,7 +370,7 @@ class Core:
         if not conv_id:
             self.overlay.set_conversation(None)
             return
-        conv = self.history.find_conv(conv_id) or {}
+        conv = self.history.find_conv(conv_id, loose=True) or {}
         target = self.request_target(conv_id, "auto")
         lines = []
         group = not conv_id.startswith("w:")   # group chats and channels: say who wrote it
@@ -790,7 +793,12 @@ def main():
 
     config = store.load_config()
     core = Core(config, demo="--demo" in sys.argv)
-    core.overlay = overlay.Overlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
+    if sys.platform == "darwin":   # Tk can't run beside the app's window there: a second web window
+        import overlay_web
+        core.overlay = overlay_web.WebOverlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
+        core.overlay.create_window(webview)
+    else:
+        core.overlay = overlay.Overlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
     core.overlay.enabled = bool(config.get("overlay", True))
     core.overlay.start()
     api = Api(core)

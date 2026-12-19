@@ -367,11 +367,12 @@ class BridgeReader(threading.Thread):
     HINT_AFTER_SECONDS = 20.0   # WoW open but no strip: say why it might be
     MAX_LINES_PER_SECOND = 10   # the addon sends at most ~7
 
-    def __init__(self, on_payload, on_status, game_area=None):
+    def __init__(self, on_payload, on_status, game_area=None, capture=None):
         super().__init__(daemon=True, name="bridge")
         self.on_payload = on_payload
         self.on_status = on_status
         self.game_area = game_area or (lambda: "any")
+        self.capture = capture   # None: mss (the screen); a Mac passes its WoW window capture
         self.stop_flag = threading.Event()
 
     def stop(self):
@@ -410,7 +411,11 @@ class BridgeReader(threading.Thread):
                 and x + COLS * sx <= area[2] + slack and y + ROWS * sy <= area[3] + slack)
 
     def run(self):
-        import mss
+        if self.capture is not None:
+            source = self.capture() if callable(self.capture) else self.capture
+        else:
+            import mss
+            source = mss.mss()
 
         lock = None
         last_seq = None
@@ -427,7 +432,7 @@ class BridgeReader(threading.Thread):
                 status = s
                 self.on_status(s)
 
-        with mss.mss() as sct:
+        with source as sct:
             while not self.stop_flag.is_set():
                 if lock is None:
                     area = self.game_area()
