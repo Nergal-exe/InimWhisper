@@ -9,7 +9,7 @@ A WoW addon plus a free Windows desktop app. Built Turkish-first, works for 26 l
 
 <p align="center">
 <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPLv3-blue.svg"></a>
-<img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-informational">
+<img alt="Platform: Windows 10/11 and macOS" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20macOS-informational">
 <img alt="Game: WoW Forever" src="https://img.shields.io/badge/game-WoW%3A%20Forever-orange">
 <a href="../../releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-brightgreen"></a>
 </p>
@@ -23,7 +23,7 @@ any of 26 languages without leaving the game. It has two parts:
   whisper, Battle.net whisper, group chat and channel has its own
   conversation. Write in your own language and press **Enter**; press
   **Ctrl+V** when the translation is ready, and it goes out.
-- **The desktop app** (Windows) does the translating. It reads the chat that
+- **The desktop app** (Windows, and macOS as a beta) does the translating. It reads the chat that
   the addon shows it on screen, translates it with the engines you choose
   (free ones work without a key) and shows the translations in a small box
   next to the addon window, or in its own window.
@@ -80,7 +80,8 @@ Türkçe kullanım kılavuzu: **[README.tr.md](README.tr.md)**
    `World of Warcraft\_forever_\Interface\AddOns\` (from
    `InimWhisper-addon.zip` in the [latest release](../../releases/latest)).
 2. **Run the app.** Download `InimWhisper.exe` from the same release, put it
-   in a folder of its own and start it. It works straight away with the free
+   in a folder of its own and start it (on a Mac:
+   [the Mac app](#on-a-mac)). It works straight away with the free
    Google engine; a free Gemini key gives better results with game slang.
 3. **Run WoW in Windowed or Windowed (Fullscreen) mode** and log in. The
    app's status bar says **Connected**.
@@ -138,7 +139,10 @@ bottom-right corner.
 ### Conversations and tabs
 
 - **Three tabs**: **Whispers** (one conversation per person, Battle.net
-  whispers included), **Group** (party, raid, instance, guild, officer) and
+  whispers included), **Group** (party, raid, instance, guild, officer; every
+  group you join gets a conversation of its own, such as "Party · 19.12
+  23:24", so earlier groups stay apart; the old one ends with "You left this
+  group at 23:40") and
   **Channels** (General, Trade, LookingForGroup, say and yell, plus the
   market board). Each tab shows its unread count.
 - The list shows class icons and colours, online dots for your friends, the
@@ -184,9 +188,11 @@ Good to know:
 - A pasted translation is sent only if it belongs to the message you just
   asked for in this conversation; anything else stays in the box for you to
   check.
-- **Whispering someone opens this window.** "Whisper" in the Friends list or
-  a click on a name in chat opens the conversation here instead of the game's
-  chat box (Settings → Chat, on by default).
+- **Whispering someone opens this window.** "Whisper" in the Friends list,
+  a click on a name in chat, **R** to reply or `/w Name` typed in the chat box
+  opens the conversation here instead of the game's chat box, and the game's
+  box goes back to normal chat (Settings → Chat, on by default). In combat it
+  only does this while the window is already open.
 
 ### Item, spell and quest links
 
@@ -251,7 +257,7 @@ Right-click a person in the list (or a sender in a group chat) for:
 | Add note / Edit note | A short note ("guild mate, healer") shown at the top right of the chat |
 | Copy name | Shows the name selected; press Ctrl+C (add-ons can't write to the clipboard) |
 | Whisper | Opens a whisper with a group or channel sender |
-| Invite to group | Invites the player. For a Battle.net friend it invites the character they play now, the same way the Friends list does |
+| Invite to group | Invites anyone you can see: a whisper, a party member, someone in Trade or General. Where the game keeps invites to itself, it opens the game's own player menu for that name; click "Invite" there. For a Battle.net friend it invites the character they play now through Battle.net, like the Friends list; if they lead another group it asks to join instead |
 | Block / Unblock | Hides the player everywhere: this window, the app and your chat frames |
 | Delete | Deletes the conversation and its history |
 
@@ -298,8 +304,8 @@ click a name to unblock.
 - **Tabs** in the list, or under the window as gold WoW-style tabs.
 - **Button icon**: the InimWhisper logo, chat bubbles (theme colour or gold),
   a letter or a scroll.
-- Text size, background opacity, and the width and text size of the
-  translation box.
+- Text size, a separate **chat text size** for the messages, background
+  opacity, and the width and text size of the translation box.
 - The window uses Arial Narrow, so Turkish and other accented letters (ş, ğ,
   ı, ł, ő…) always show.
 
@@ -313,7 +319,7 @@ Open them with the gear button in the window's title bar.
 |---|---|
 | Theme | Theme, tabs in the list or below the window |
 | Language | Window language (auto, Türkçe, English), the languages on the bar |
-| Window | Text size, background opacity |
+| Window | Text size, **chat text size** (the messages only, 10–24), background opacity |
 | Translation box | Width and text size of the app's box next to the window |
 | Notifications | Show the button, button icon, glow and preview, sound, notify for everyone or friends and guild, quiet in combat, quiet in dungeons and raids |
 | Chat | Open whispers here, hide whispers from the normal chat window, record group chats, record channels, messages kept per conversation (50–500), share reactions and "typing…", channel words and their sound, your quick replies, your templates |
@@ -401,7 +407,7 @@ it with 🔍, and the matching messages are outlined when you open it.
 | Translation engines | Engines on/off and their order, keys and models, a **Test** button each, **offline only**, **keep game names** and your extra words |
 | Replies | Favourite languages, chat command in front, back-translation, switching to WoW after copying (off by default), the translation box and its sound, quick replies |
 | Alerts | Sounds, sounds for group chat, flashing taskbar button |
-| Appearance | Midnight (dark) and Daylight themes, font size, always on top, Channels tab |
+| Appearance | Midnight (dark) and Daylight themes, interface text size, **chat text size** (messages and translations only, 85–175%), always on top, Channels tab |
 | Privacy | Save whisper history, days to keep it, delete history (also forgets the saved quick-reply translations) |
 
 ### Keyboard and mouse
@@ -565,6 +571,39 @@ two side by side.
    "Add python.exe to PATH".
 2. Run `app\start.bat`. The first start creates a virtual environment and
    installs the pinned dependencies (mss, numpy, pillow, pywebview).
+
+### On a Mac
+
+The Mac app is new (beta): GitHub builds it on its own Macs from the same
+code, but it hasn't been tried on many Macs yet. Please report what you see.
+
+1. Download from the [latest release](../../releases/latest):
+   `InimWhisper-mac-arm64.zip` for Apple Silicon (M1 and newer) or
+   `InimWhisper-mac-intel.zip` for Intel Macs ( → About This Mac shows which
+   one you have).
+2. Unzip it and move **InimWhisper.app** to **Applications**.
+3. The app is not signed by Apple, so the first time **right-click it →
+   Open → Open**. (Or: System Settings → Privacy & Security → "Open Anyway".)
+4. macOS asks for **Screen Recording** permission the first time the app looks
+   for WoW. Allow it in **System Settings → Privacy & Security → Screen &
+   System Audio Recording**, turn on InimWhisper, then quit and reopen the app.
+   This permission lets the app see the **WoW window only** (it captures that
+   window by itself, like OBS's window capture), to read the addon's strip.
+5. Run WoW in **Windowed** mode (Settings → System → Display Mode). The
+   translation box can't appear over a full-screen app on its own Space.
+6. Replies: press **Cmd+V** in the game where Windows users press Ctrl+V. The
+   addon and the app say Cmd+V on a Mac.
+
+What is different on a Mac:
+
+- Settings, history and saved quick-reply translations are kept in
+  `~/Library/Application Support/InimWhisper/`.
+- API keys are kept in the **macOS Keychain** (config.json gets only a
+  reference). A config.json copied from Windows keeps everything but the keys.
+- The app needs **only** Screen Recording. It never asks for Accessibility
+  (keyboard or mouse control) or Input Monitoring, because it never types or
+  clicks anything.
+- From source: install Python 3.12+ and run `bash app/start-mac.command`.
 
 ### 3. First run
 
@@ -816,12 +855,18 @@ app/                      desktop app (Python + HTML)
   langdetect.py           offline language detection
   slang.py                slang expansion for classic engines
   overlay.py              the translation box next to the InimWhisper window
+  overlay_web.py          the same box on a Mac (a second web window)
   store.py                settings, validation and history
-  winutil.py              clipboard, window and DPAPI helpers
+  winutil.py              clipboard, window and DPAPI helpers (Windows)
+  macutil.py              WoW window capture, clipboard and Keychain (macOS)
+  start.bat               run from source on Windows
+  start-mac.command       run from source on a Mac
   ui/                     interface (HTML, CSS, JavaScript)
-assets/                   logo, icon, screenshots
+assets/                   logo, icons (.ico, .icns), screenshots
 tests/                    test suite
-.github/workflows/        release build
+requirements-dev.txt      Windows build and tests
+requirements-mac.txt      Mac build (adds PyObjC and keyring)
+.github/workflows/        release build: Windows exe, Mac apps, addon zip
 ```
 
 ## License and credits

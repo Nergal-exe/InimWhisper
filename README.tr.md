@@ -16,7 +16,7 @@ parçadan oluşur:
   Her fısıltı, Battle.net fısıltısı, grup sohbeti ve kanal ayrı bir konuşma
   olarak durur. Kendi dilinde yazıp **Enter**'a basarsın, çeviri hazır
   olunca **Ctrl+V**'ye basarsın ve mesaj gider.
-- **Masaüstü programı** (Windows): çeviriyi yapar. Addon'un ekrana çizdiği
+- **Masaüstü programı** (Windows; macOS için deneme sürümü): çeviriyi yapar. Addon'un ekrana çizdiği
   sohbeti okur, seçtiğin motorlarla çevirir (ücretsizler anahtar istemez) ve
   çevirileri addon penceresinin hemen yanındaki küçük kutuda ya da kendi
   penceresinde gösterir.
@@ -110,7 +110,9 @@ tutarak taşı, sağ alt köşesinden boyutlandır.
 ### Konuşmalar ve sekmeler
 
 - **Üç sekme**: **Fısıltılar** (kişi başına bir konuşma, Battle.net
-  fısıltıları dahil), **Grup** (parti, baskın, zindan, lonca, subay) ve
+  fısıltıları dahil), **Grup** (parti, baskın, zindan, lonca, subay; girdiğin
+  her grup "Grup · 19.12 23:24" gibi ayrı bir konuşma olur, eski gruplar
+  karışmaz; eskisinin sonunda "Bu gruptan 23:40'de ayrıldın" yazar) ve
   **Kanallar** (Genel, Ticaret, LookingForGroup, söyle/bağır ve ilan özeti).
   Her sekme okunmamış mesaj sayısını gösterir.
 - Listede sınıf simgeleri ve renkleri, arkadaşların için çevrimiçi
@@ -155,9 +157,11 @@ Bilmekte fayda var:
   koyar; Enter'a sen basarsın.
 - Yapıştırılan çeviri, yalnızca bu konuşmada az önce istediğin mesaja aitse
   gönderilir; değilse kontrol etmen için kutuda kalır.
-- **Fısıldayınca bu pencere açılır.** Arkadaş listesinde "Whisper" dediğinde
-  ya da sohbette bir isme tıkladığında oyunun sohbet kutusu yerine bu pencere
-  o kişiyle açılır (Ayarlar → Sohbet, varsayılan açık).
+- **Fısıldayınca bu pencere açılır.** Arkadaş listesinde "Whisper" dediğinde,
+  sohbette bir isme tıkladığında, **R** ile yanıtladığında ya da sohbet
+  kutusuna `/w İsim` yazdığında oyunun sohbet kutusu yerine bu pencere o
+  kişiyle açılır; oyunun kutusu normal sohbete döner (Ayarlar → Sohbet,
+  varsayılan açık). Savaşta bunu yalnızca pencere zaten açıksa yapar.
 
 ### Eşya, büyü ve görev linkleri
 
@@ -222,7 +226,7 @@ Listede bir kişiye (ya da grup sohbetinde yazan birine) sağ tıkla:
 | Not ekle / Notu düzenle | Sohbetin sağ üstünde görünen kısa not ("lonca arkadaşı, şifacı") |
 | İsmi kopyala | İsmi seçili gösterir; Ctrl+C'ye bas (addon'lar panoya yazamaz) |
 | Fısılda | Grup ya da kanalda yazan kişiyle fısıltı açar |
-| Gruba davet et | Oyuncuyu davet eder. Battle.net arkadaşında, Arkadaş listesinin yaptığı gibi şu an oynadığı karakteri davet eder |
+| Gruba davet et | Gördüğün herkesi davet eder: fısıldaştığın biri, grup üyesi, Ticaret ya da Genel kanalda yazan biri. Oyun daveti addon'lara açmıyorsa o isim için oyunun kendi oyuncu menüsünü açar; oradaki "Davet et"e tıkla. Battle.net arkadaşında şu an oynadığı karakteri Arkadaş listesi gibi Battle.net üzerinden davet eder; başka bir grubun lideriyse katılma isteği gönderir |
 | Engelle / Engeli kaldır | Kişiyi her yerde gizler: bu pencere, program ve normal sohbet pencerelerin |
 | Konuşmayı sil | Konuşmayı ve geçmişini siler |
 
@@ -272,7 +276,8 @@ isme tıklarsan engel kalkar.
   tarzı sekmeler olarak.
 - **Düğme simgesi**: InimWhisper logosu, konuşma balonları (tema renginde ya
   da altın), mektup ya da parşömen.
-- Yazı boyutu, arka plan opaklığı, çeviri kutusunun genişliği ve yazı boyutu.
+- Yazı boyutu, mesajlar için ayrı **sohbet yazı boyutu**, arka plan opaklığı,
+  çeviri kutusunun genişliği ve yazı boyutu.
 - Pencere Arial Narrow yazı tipini kullanır; ş, ğ, ı gibi Türkçe harfler her
   zaman doğru görünür.
 
@@ -286,7 +291,7 @@ Pencerenin başlığındaki dişli düğmesiyle açılır.
 |---|---|
 | Tema | Tema; sekmeler listede ya da pencerenin altında |
 | Dil | Pencerenin dili (Oto, Türkçe, English); çubuktaki çeviri dilleri |
-| Pencere | Yazı boyutu, arka plan opaklığı |
+| Pencere | Yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar, 10–24), arka plan opaklığı |
 | Çeviri kutusu | Programın yan kutusunun genişliği ve yazı boyutu |
 | Bildirimler | Düğmeyi göster, düğme simgesi, parlama ve önizleme, ses, bildirim kimden gelsin, dövüşte sessiz, zindan/baskında sessiz |
 | Sohbet | Fısıldarken bu pencere açılsın, fısıltıları normal sohbette gizle, grup sohbetlerini kaydet, kanalları kaydet, konuşma başına saklanan mesaj (50–500), tepki ve "yazıyor…" paylaşımı, kanal kelimeleri ve sesi, hazır yanıtların, şablonların |
@@ -374,7 +379,7 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 | Çeviri motorları | Motorlar açık/kapalı ve sırası, anahtarlar ve modeller, her biri için **Dene** düğmesi, **sadece çevrimdışı**, **oyun adlarını çevirme** ve ek terimlerin |
 | Yanıtlar | Sık kullanılan diller, başa sohbet komutu, geri çeviri, kopyaladıktan sonra WoW'a geçme (varsayılan kapalı), çeviri kutusu ve sesi, hazır yanıtlar |
 | Bildirimler | Sesler, grup sohbeti sesleri, görev çubuğunda yanıp sönme |
-| Görünüm | Gece (koyu) ve Gündüz temaları, yazı boyutu, her zaman üstte, Kanallar sekmesi |
+| Görünüm | Gece (koyu) ve Gündüz temaları, arayüz yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar ve çeviriler, %85–175), her zaman üstte, Kanallar sekmesi |
 | Gizlilik | Fısıltı geçmişini kaydet, kaç gün saklanacağı, geçmişi sil (kayıtlı hazır yanıt çevirilerini de siler) |
 
 <p align="center"><img src="assets/screenshots/app-engines.png" width="820" alt="Ayarlar → Çeviri motorları: sadece çevrimdışı, oyun adlarını çevirme, ek terimler"></p>
@@ -492,6 +497,40 @@ Oyunun sohbet kutusuna yaz. `/iw` yerine `/inimwhisper` da olur.
 2. `app\start.bat`'ı çalıştır.
 
 Oyunsuz göz atmak için: `InimWhisper.exe --demo`.
+
+### Mac
+
+Mac uygulaması yeni (deneme sürümü): GitHub aynı koddan kendi Mac'lerinde
+derliyor, ama henüz pek çok Mac'te denenmedi. Gördüklerini bildir.
+
+1. [Son sürümden](../../releases/latest) indir: Apple Silicon (M1 ve sonrası)
+   için `InimWhisper-mac-arm64.zip`, Intel Mac'ler için
+   `InimWhisper-mac-intel.zip` ( → Bu Mac Hakkında hangisi olduğunu
+   gösterir).
+2. Zip'i aç ve **InimWhisper.app**'i **Uygulamalar** klasörüne taşı.
+3. Uygulama Apple tarafından imzalı değil; ilk seferde **sağ tık → Aç → Aç**
+   de (ya da Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç").
+4. Program WoW'u ilk aradığında macOS **Ekran Kaydı** izni ister. **Sistem
+   Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı** altında
+   InimWhisper'ı aç, sonra programı kapatıp yeniden başlat. Bu izinle program
+   **yalnızca WoW penceresini** görür (OBS'nin pencere yakalaması gibi o
+   pencereyi tek başına yakalar) ve addon'un şeridini okur.
+5. WoW'u **Pencere** modunda çalıştır (Ayarlar → Sistem → Görüntü Modu).
+   Çeviri kutusu, kendi masaüstünde tam ekran çalışan bir uygulamanın üstünde
+   görünemez.
+6. Yanıtlarda Windows'taki Ctrl+V yerine oyunda **Cmd+V**'ye bas. Addon ve
+   program Mac'te Cmd+V yazar.
+
+Mac'te farklı olanlar:
+
+- Ayarlar, geçmiş ve hazır yanıt çevirileri
+  `~/Library/Application Support/InimWhisper/` içinde durur.
+- API anahtarları **macOS Anahtar Zinciri**'nde tutulur (config.json'da yalnızca
+  bir referans olur).
+- Program **yalnızca** Ekran Kaydı izni ister. Erişilebilirlik (klavye/fare
+  kontrolü) ya da Giriş İzleme izni **istemez**, çünkü hiçbir şey yazmaz ya
+  da tıklamaz. Ban riski açısından Windows sürümüyle aynı kurallara uyar.
+- Kaynaktan: Python 3.12+ kur ve `bash app/start-mac.command` çalıştır.
 
 ## Güvenlik, gizlilik ve Blizzard kuralları
 
