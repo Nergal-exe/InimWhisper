@@ -7,6 +7,7 @@ dist/
 *.spec
 app/config.json
 app/history.json
+app/phrases.json
 app/*.tmp
 app/inimwhisper.log
 build-exe.log

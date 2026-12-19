@@ -14,309 +14,406 @@ A WoW addon plus a free Windows desktop app. Built Turkish-first, works for 26 l
 <a href="../../releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-brightgreen"></a>
 </p>
 
-<p align="center"><img src="assets/screenshots/app-reply.png" width="860" alt="InimWhisper translating Spanish whispers and offering a reply in Spanish, German and French"></p>
+<p align="center"><img src="assets/screenshots/game-window.png" width="900" alt="The InimWhisper window in the game, with the app's translation box next to it showing the Trade channel in Turkish"></p>
 
-A Spanish player whispers you. InimWhisper shows the line in your language,
-right above the original. You type your answer in your own language, pick one
-or more target languages and press **Translate**. The reply is copied to the
-clipboard together with the right chat command (`/w Pedro ...`). In the game
-you press **Enter, Ctrl+V, Enter**.
+**InimWhisper** lets you read and answer World of Warcraft: Forever chat in
+any of 26 languages without leaving the game. It has two parts:
+
+- **The addon** adds a messenger-style window to the game (`/iw w`). Every
+  whisper, Battle.net whisper, group chat and channel has its own
+  conversation. Write in your own language and press **Enter**; press
+  **Ctrl+V** when the translation is ready, and it goes out.
+- **The desktop app** (Windows) does the translating. It reads the chat that
+  the addon shows it on screen, translates it with the engines you choose
+  (free ones work without a key) and shows the translations in a small box
+  next to the addon window, or in its own window.
+
+A Spanish player whispers *"hola! vienes a la mazmorra? nos falta tanque"*.
+You read *"Merhaba! zindana gelecek misin? tankımız yok"* (or the same in
+English, German, Russian…), type *"geliyorum, 2 dk"*, press Enter and Ctrl+V,
+and Pedro receives *"voy, 2 minutos"*.
 
 InimWhisper never reads or changes game files, never touches game memory,
-never sends keys or clicks to the game, and automates nothing. You paste and
-send every message yourself.
+never sends keys or clicks to the game, and automates nothing. You start
+every message yourself.
 
 ---
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [How it works](#how-it-works)
-- [Features](#features)
+- [The in-game window](#the-in-game-window)
+  - [Conversations and tabs](#conversations-and-tabs)
+  - [Writing and translating a reply](#writing-and-translating-a-reply)
+  - [Item, spell and quest links](#item-spell-and-quest-links)
+  - [Quick replies and templates](#quick-replies-and-templates)
+  - [Market board](#market-board)
+  - [Search](#search)
+  - [People: notes, invites, blocking](#people-notes-invites-blocking)
+  - [Notifications](#notifications)
+  - [Spam filter](#spam-filter)
+  - [Looks: themes, tabs, button icon](#looks-themes-tabs-button-icon)
+  - [All addon settings](#all-addon-settings)
+- [The translation box](#the-translation-box)
+- [The desktop app](#the-desktop-app)
+- [Translation engines](#translation-engines)
+- [In-game commands](#in-game-commands)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
-- [Using the app](#using-the-app)
-- [In-game commands](#in-game-commands)
-- [Translation engines](#translation-engines)
 - [Supported languages](#supported-languages)
 - [Security and privacy](#security-and-privacy)
 - [Compliance with Blizzard's add-on policy](#compliance-with-blizzards-add-on-policy)
 - [Troubleshooting](#troubleshooting)
+- [FAQ](#faq)
 - [Building and testing](#building-and-testing)
 - [Project layout](#project-layout)
 - [License and credits](#license-and-credits)
 
+Türkçe kullanım kılavuzu: **[README.tr.md](README.tr.md)**
+
 ---
+
+## Quick start
+
+1. **Install the addon.** Copy the `InimWhisper` folder to
+   `World of Warcraft\_forever_\Interface\AddOns\` (from
+   `InimWhisper-addon.zip` in the [latest release](../../releases/latest)).
+2. **Run the app.** Download `InimWhisper.exe` from the same release, put it
+   in a folder of its own and start it. It works straight away with the free
+   Google engine; a free Gemini key gives better results with game slang.
+3. **Run WoW in Windowed or Windowed (Fullscreen) mode** and log in. The
+   app's status bar says **Connected**.
+4. **Type `/iw w`** in the game (or click the round InimWhisper button) to
+   open the window.
+5. When someone whispers you, the translation appears in the box next to the
+   window. Type your answer in your own language, press **Enter**, wait for
+   **"✓ Translation ready — Ctrl+V"** and press **Ctrl+V**. Done.
+
+Type `/iw test` to see four sample messages arrive in the app.
 
 ## How it works
 
-WoW add-ons can't reach the internet, and they can't write files while the
-game is running. So InimWhisper is made of two parts that talk through the
-screen:
+WoW add-ons can't reach the internet and can't write files while the game is
+running. So the two parts talk through the screen:
 
 ```
  World of Warcraft: Forever                        Your PC
 ┌──────────────────────────────┐          ┌─────────────────────────────────┐
 │ InimWhisper addon            │          │ InimWhisper app                 │
 │  • listens to chat events    │  pixels  │  • watches only the WoW window  │
-│  • hides spam, adds slang    ├─────────►│  • decodes the strip            │
-│    hints in your chat frame  │ (screen) │  • translates with the engines  │
-│  • draws each line as a tiny │          │    you choose                   │
-│    strip of coloured blocks  │          │  • copies your translated reply │
-└──────────────────────────────┘          │    to the clipboard             │
+│  • the in-game window        ├─────────►│  • decodes the strip            │
+│  • draws each line as a tiny │ (screen) │  • translates with the engines  │
+│    strip of coloured blocks  │          │    you choose                   │
+│    in the bottom-left corner │          │  • shows translations next to   │
+└──────────────────────────────┘          │    the window, copies replies   │
                 ▲                         └────────────────┬────────────────┘
-                │      you press Enter, Ctrl+V, Enter      │
+                │          you press Ctrl+V (clipboard)    │
                 └──────────────────────────────────────────┘
 ```
 
-1. The **addon** listens to chat events (whispers, party, raid, guild,
-   instance, say, yell and channels). Each line is encoded as a 64 × 8 grid of
-   coloured blocks, 3 screen pixels each, in the bottom-left corner of the
-   screen. The strip is on screen only while there is something to send, and
-   it disappears 4 seconds after the last line.
+1. The **addon** listens to chat events. Each line, and each reply you want
+   translated, is drawn as a 64 × 8 grid of coloured blocks (3 screen pixels
+   each) in the bottom-left corner. The strip is on screen only while there is
+   something to send.
 2. The **app** captures the WoW window only, finds the strip, checks its
    checksum and decodes the line. Lines already in your language are shown as
    they are; everything else is translated.
-3. When you reply, the app translates your text, adds the chat command for that
-   conversation (`/w Name`, `/p`, `/raid`, `/i`, `/g`, `/o`, `/s`, `/2`...) and
-   puts the result on the clipboard. Nothing is typed into the game for you.
+3. Your reply comes back through the **clipboard**: the app copies the
+   translation, and your own **Ctrl+V** brings it into the game. Nothing is
+   typed into the game for you.
 
-The addon is useful on its own too: the spam filter, the block list and the
-slang hints work without the app.
+The addon is useful on its own too: the window, links, market board, search,
+blocking and spam filter all work without the app. Only translation needs it.
 
-## Features
+## The in-game window
 
-### Desktop app
+Open it with **`/iw w`**, the round **InimWhisper button** near the minimap
+(drag it anywhere), or a key you bind in **Options → Keybindings → AddOns →
+InimWhisper**. Move the window by its title bar and resize it from the
+bottom-right corner.
 
-**Reading chat**
-- Every foreign line is translated into your language and shown with the
-  original underneath and its detected language (`ES`, `RU`, `DE`...).
-- Language detection runs on your PC first. Lines already in your language are
-  never sent anywhere.
-- Conversations like a messenger: **Whispers** (one conversation per person,
-  Battle.net whispers included), **Groups** (party, raid, instance, guild,
-  officer) and **Channels** (Trade, General, LookingForGroup, say and yell).
-- Unread badges, last-message previews, names in class colours, and
-  highlighting for lines that mention your character's name.
-- Hover a message to copy it, copy the original, or translate it again with a
-  different engine.
-- WoW slang is expanded before classic translation engines see it
-  (`dg → dungeon`, `pala → paladín`, `хил → целитель`, `vc → você`,
-  `tmm → tamam`...), so `soy pala` comes out as "I'm a paladin" instead of
-  "I'm a shovel".
+<p align="center"><img src="assets/screenshots/addon-window.png" width="720" alt="The InimWhisper window: a whisper with Erlik, his level, race, class and zone in the header, a note, and reactions on the messages"></p>
 
-**Replying**
-- Type in your own language and press **Translate** (or Enter).
-- Language buttons above the reply box choose the target: **As typed**, your
-  favourite languages (for example ES, DE, FR, RU, TR) and **+ Language** for
-  any of the 26 languages. The language the other player writes in is
-  selected for you.
-- **One language:** the translation is copied straight away, with the chat
-  command in front.
-- **Many languages:** select several and you get one card per language. Press
-  **Copy** on the one you want to send. Your text stays in the box, so you can
-  switch languages and translate again.
-- Every translation is translated back into your language (↺), so you can
-  check what you are about to send.
-- When your message shows up in the game, the reply box clears itself.
-- Up to 10 quick replies ("on my way", "one minute", "thanks!") that are
-  translated when you use them.
-- Unsent drafts are kept per conversation.
+### Conversations and tabs
 
-**Contacts and alerts** (ideas from Whisper Messenger)
-- Right-click a person: pin, mute, nickname, note, mark as read.
-- Ctrl+F searches by name, nickname, note and last message.
-- Sounds (Chime, Ping, Bell, Whisper), optional sounds for group chat, and a
-  flashing taskbar button for new whispers.
-- Whisper history is kept for as long as you choose (1 to 3,650 days), or not
-  at all. Group and channel chat is never written to disk.
-- Midnight (dark) and Daylight themes, font size, always-on-top window.
-- Interface in Turkish or English. The app takes your language from Windows,
-  and you can change it in Settings.
+- **Three tabs**: **Whispers** (one conversation per person, Battle.net
+  whispers included), **Group** (party, raid, instance, guild, officer) and
+  **Channels** (General, Trade, LookingForGroup, say and yell, plus the
+  market board). Each tab shows its unread count.
+- The list shows class icons and colours, online dots for your friends, the
+  Battle.net and InimWhisper marks, the last message and how long ago it came.
+  Pinned conversations stay on top.
+- The header shows the person's **level, race, class and zone**, their
+  Battle.net name and whether they are online. The zone comes from your
+  friends list, Battle.net, your guild list, your group, or the person's own
+  InimWhisper.
+- Messages are bubbles: yours on the right, theirs on the left; in group chats
+  and channels the sender's name is shown in class colour. A **"New
+  messages"** line marks where unread messages start.
+- Under foreign messages the addon shows short **slang hints** in grey
+  (`(satıyorum)`, `(tank)`), even without the app.
+- Hover a person in the list for the trash can; click it twice to delete the
+  conversation and its history, here and in the app.
 
-**Translation engines**
-- 16 engines, from free services that need no key to free AI keys and fully
-  offline local models. See [Translation engines](#translation-engines).
-- Engines are tried in the order you choose. An engine that hits its limit
-  rests for 10 minutes, one that fails rests for 45 seconds, and the next one
-  takes over by itself.
-- AI engines get the last few lines of the conversation as context, so short
-  answers like "yes" or "same here" are translated correctly.
-- Free AI quotas are protected: by default AI engines are used only for
-  whispers, groups, guild and your own replies. Busy public channels go to the
-  classic engines.
-- Results are cached, and all engines together make at most 40 requests a
-  minute.
+### Writing and translating a reply
 
-### WoW addon
+1. Pick the conversation and type in **your own language**.
+2. Choose the target language with the buttons above the box:
+   - **Auto** (default): the language this person writes in.
+   - **EN, DE, ES, FR, RU…**: your favourite languages. **+** adds any of the
+     26 languages; right-click a button to remove it. The choice is
+     remembered per person.
+   - **As typed**: no translation. Enter sends your text exactly as written.
+3. Press **Enter**. The box next to the window turns yellow
+   ("Translating…").
+4. When it turns green, **"✓ Translation ready — Ctrl+V"** (with a short
+   sound), press **Ctrl+V**. The window sends the translation to the open
+   conversation straight away. The box also shows the back-translation (↺) so
+   you can see what went out.
 
-- Encodes chat into the screen strip for the app (protocol IWB1, with colour
-  calibration and a checksum, up to 727 bytes per line).
-- Whispers and group chat skip ahead of busy public channels in the queue.
-- The same public line from the same player is sent only once in 30 seconds.
-- **Spam filter** for public chat (channels, say, yell): ready-made rule groups
-  for boost/carry sellers, gold websites and guild recruitment, plus your own
-  keywords. Whispers, party, raid and guild are never touched by these rules.
-- **Block list** that hides a player everywhere, for a day, a week or for good.
-- **Slang hints** right in your chat frame, in English or Turkish:
-  `alguien para dg? falta tanque  (anyone, dungeon, need, tank)`.
-- Respects WoW's "secret values": chat that the game marks as secret (for
-  example in restricted content) is skipped, never decoded.
-- Turn each chat type on or off, move the strip, hide the strip when idle.
+Good to know:
 
-## Screenshots
+- Long translations are sent in pieces of up to 255 characters, cut between
+  words.
+- **Up / Down** in the reply box bring back what you sent before.
+- If a whisper can't be delivered because the person is offline, the window
+  says so and gives your text back.
+- When the game doesn't allow add-ons to send (some combat situations), the
+  window puts `/w Name text` into the game's own chat box and you press Enter.
+- A pasted translation is sent only if it belongs to the message you just
+  asked for in this conversation; anything else stays in the box for you to
+  check.
+- **Whispering someone opens this window.** "Whisper" in the Friends list or
+  a click on a name in chat opens the conversation here instead of the game's
+  chat box (Settings → Chat, on by default).
 
-| | |
+### Item, spell and quest links
+
+- Links in messages work like in the chat window: **hover** for the tooltip,
+  **click** to open it (Shift-click to link it, Ctrl-click to try it on).
+- **Shift-click** an item in your bags, a spell, a quest or a link while the
+  reply box has the cursor, and the link goes into the reply box.
+- Links survive translation: the app sees only `[Frog Leg Stew]`, keeps the
+  name as it is, and the window puts the real link back before sending.
+
+### Quick replies and templates
+
+The speech-bubble button next to Send opens a menu:
+
+- **Quick replies** ("On my way!", "One minute, please.", "Thanks!"…) are put
+  into the box and **translated** like anything you type. Their translations
+  are **kept on disk** by the app, so each phrase costs one engine call per
+  language, ever.
+- **Templates** (in group chats and channels, shown in the accent colour) are
+  ready-made posts such as `LFM [dungeon], need tank and healer, whisper me`
+  or `WTS [item], whisper me`. A template is **sent as written, not
+  translated**: edit the `[...]` parts and press Enter.
+
+Write your own in **Settings → Chat**: separate phrases with `;`. Leave a
+field empty to use the built-in list.
+
+<p align="center"><img src="assets/screenshots/addon-templates.png" width="720" alt="The quick replies menu in a group chat: templates in blue, then quick replies"></p>
+
+### Market board
+
+The first conversation in the **Channels** tab, **Market board**, collects
+the **WTS** (selling) and **WTB** (buying) lines from your channels in the
+last hour and groups them **by item**:
+
+- `Selling · 2 — [Thorium Bar]  Kael, Mira` means two people sell Thorium
+  Bars. Item links stay clickable.
+- It understands `WTS`, `WTB`, `selling`, `buying`, `sell`, `buy` and the
+  Spanish, German and French words for them. When there is no link, the words
+  after WTS/WTB are used as the item name.
+- **Right-click** a line to whisper any of the people in it.
+
+<p align="center"><img src="assets/screenshots/addon-market.png" width="720" alt="The market board: Thorium Bar sold by two people, Black Lotus wanted by two"></p>
+
+### Search
+
+The box above the list searches **names and the text of messages** in the
+open tab. A conversation found by its messages shows the matching line in the
+accent colour, and matching bubbles are highlighted when you open it. Press
+**Enter** on a name that isn't in the list to start a new whisper. From chat:
+`/iw find lotus`.
+
+<p align="center"><img src="assets/screenshots/addon-search.png" width="720" alt="Searching for lotus: the Trade channel is found by a WTB Black Lotus message, which is highlighted"></p>
+
+### People: notes, invites, blocking
+
+Right-click a person in the list (or a sender in a group chat) for:
+
+| Item | What it does |
 |---|---|
-| <img src="assets/screenshots/app-reply.png" alt="Reply in several languages"> | <img src="assets/screenshots/app-reply-tr.png" alt="Turkish interface"> |
-| Reply in Spanish, German and French at once, each with a back-translation. | The same flow in the Turkish interface: "merhaba nasılsın" into English, German and French. |
-| <img src="assets/screenshots/app-groups.png" alt="Group chat"> | <img src="assets/screenshots/app-engines.png" alt="Translation engine settings"> |
-| Group chat: guild and party lines translated, with the original underneath. | Settings → Translation engines: tick, reorder and test each engine. |
-| <img src="assets/screenshots/app-replies-settings.png" alt="Reply settings"> | <img src="assets/screenshots/addon-chat.png" alt="Slang hints in the chat frame"> |
-| Settings → Replies: favourite languages, chat command, back-translation, quick replies. | The addon in the game UI: slang hints in grey after each line. A gold-seller line sent with them was hidden by the spam filter. |
-| <img src="assets/screenshots/addon-commands.png" alt="In-game commands"> | <img src="assets/screenshots/addon-strip.png" alt="The screen strip"> |
-| `/iw` lists the in-game commands. | The strip the app reads, enlarged 4×. On screen it is 192 × 24 pixels in the bottom-left corner. |
+| Pin / Unpin | Keeps the conversation at the top |
+| Mark as read | Clears the unread count |
+| Add note / Edit note | A short note ("guild mate, healer") shown at the top right of the chat |
+| Copy name | Shows the name selected; press Ctrl+C (add-ons can't write to the clipboard) |
+| Whisper | Opens a whisper with a group or channel sender |
+| Invite to group | Invites the player. For a Battle.net friend it invites the character they play now, the same way the Friends list does |
+| Block / Unblock | Hides the player everywhere: this window, the app and your chat frames |
+| Delete | Deletes the conversation and its history |
 
-App screenshots use the built-in demo data. Addon screenshots come from the
-WoW UI Simulator running the real addon.
+Right-click a message to copy it, react to it (between two InimWhisper users:
+heart, thumbs up, laugh…) or whisper, invite or block its sender. Between two
+InimWhisper users you also see **"typing…"** while the other person writes.
+This sharing can be turned off.
 
-## Installation
+### Notifications
 
-### 1. The addon
+When the window is closed, the round button glows and shows the number of
+unread messages, with a short preview next to it. In the settings:
 
-1. Download `InimWhisper-addon.zip` from the
-   [latest release](../../releases/latest), or use the `addon/InimWhisper`
-   folder from this repository.
-2. Extract it so that you end up with
-   `World of Warcraft\_forever_\Interface\AddOns\InimWhisper\InimWhisper.toc`.
-3. Start the game. Your chat shows
-   `InimWhisper: loaded. Type /iw for options.`
+- **Notify me for**: everyone, or only friends and guild members.
+- **Stay quiet in combat** (on by default) and **in dungeons and raids**.
+  Whatever arrives meanwhile is summed up in one notice afterwards.
+- **Channel words**: type words such as `thorium, black lotus, ZG`. A channel
+  line that mentions one is highlighted and announced, with an optional
+  raid-warning sound.
+- A sound for new whispers.
 
-### 2. The app
+### Spam filter
 
-**Option A: the ready-made program (no Python needed)**
+Public chat (channels, say, yell) can be cleaned in **Settings → Blocking and
+spam**. Hidden lines disappear from this window, the app **and** your normal
+chat frames. Whispers, party, raid and guild are never touched by these rules.
 
-1. Download `InimWhisper.exe` from the [latest release](../../releases/latest).
-2. Put it in a folder of its own, for example `C:\Games\InimWhisper\`. It keeps
-   its settings (`config.json`) and whisper history (`history.json`) next to
-   itself.
-3. Run it. The exe is not code-signed, so Windows SmartScreen may warn you the
-   first time: click **More info → Run anyway**.
-4. Optional: compare the download with `SHA256SUMS.txt` from the release:
+| Rule | Default |
+|---|---|
+| Boost and carry sellers | on |
+| Gold sellers (websites, "cheap gold") | on |
+| Guild recruiting | off |
+| The same line from the same person repeated within 5 minutes | on |
+| Your own words (`/iw filter add <text>`) | — |
+| Blocked players (right-click → Block, or `/iw block <name>`) | — |
 
-   ```powershell
-   Get-FileHash .\InimWhisper.exe -Algorithm SHA256
-   ```
+The **Blocked players** button in the settings lists everyone you blocked;
+click a name to unblock.
 
-**Option B: run from source**
+### Looks: themes, tabs, button icon
 
-1. Install [Python 3.12 or newer](https://www.python.org/downloads/) and tick
-   "Add python.exe to PATH".
-2. Run `app\start.bat`. The first start creates a virtual environment and
-   installs the pinned dependencies (mss, numpy, pillow, pywebview).
+- **Six themes**: InimWhisper, WoW, WoW Gold, ElvUI, Jade and Warm (applied
+  after `/reload`).
+- **Tabs** in the list, or under the window as gold WoW-style tabs.
+- **Button icon**: the InimWhisper logo, chat bubbles (theme colour or gold),
+  a letter or a scroll.
+- Text size, background opacity, and the width and text size of the
+  translation box.
+- The window uses Arial Narrow, so Turkish and other accented letters (ş, ğ,
+  ı, ł, ő…) always show.
 
-### 3. First run
+<p align="center"><img src="assets/screenshots/addon-gold.png" width="720" alt="The WoW Gold theme with the tabs under the window"></p>
 
-1. Run WoW in **Windowed** or **Windowed (Fullscreen)** mode. Exclusive
-   fullscreen can't be captured.
-2. Log in. Within a few seconds the bottom-left corner of the app says
-   **Connected**, or **Ready · waiting for chat** when the strip is hidden
-   because chat is quiet.
-3. Type `/iw test` in the game. Four sample messages in Spanish, Portuguese,
-   Russian and German appear in the app.
+### All addon settings
 
-Want to look around without the game? Run `app\demo.bat` or
-`InimWhisper.exe --demo`.
+Open them with the gear button in the window's title bar.
 
-## Using the app
+| Section | Settings |
+|---|---|
+| Theme | Theme, tabs in the list or below the window |
+| Language | Window language (auto, Türkçe, English), the languages on the bar |
+| Window | Text size, background opacity |
+| Translation box | Width and text size of the app's box next to the window |
+| Notifications | Show the button, button icon, glow and preview, sound, notify for everyone or friends and guild, quiet in combat, quiet in dungeons and raids |
+| Chat | Open whispers here, hide whispers from the normal chat window, record group chats, record channels, messages kept per conversation (50–500), share reactions and "typing…", channel words and their sound, your quick replies, your templates |
+| Blocking and spam | Boost/carry sellers, gold sellers, guild recruiting, repeated lines, the blocked players list |
+
+Settings are saved per character in
+`WTF\Account\<account>\<realm>\<character>\SavedVariables\InimWhisper.lua`;
+the block list and spam rules per account.
+
+<p align="center"><img src="assets/screenshots/addon-settings.png" width="420" alt="The lower half of the addon settings: notifications, chat, quick replies, templates, blocking and spam"></p>
+
+## The translation box
+
+The app shows a small box next to the in-game window. It shows:
+
+- the **translations of the open conversation** as they arrive; in group chats
+  and channels each line starts with the **speaker's name in class colour**;
+- your own sent replies ("You: …");
+- the state of your reply: *Translating…* (yellow), **✓ Translation ready —
+  Ctrl+V** (green, with a short sound), *Sent ✓*, or an error.
+
+Scroll it with the **mouse wheel** to read older lines (up to 200). It follows
+the window when you move or resize it, and hides as soon as you switch away
+from WoW. It never takes the keyboard or the focus. WoW must run in
+**Windowed** or **Windowed (Fullscreen)** mode.
+
+**Why a separate box?** Add-ons can't receive anything from outside the game,
+and InimWhisper's rule is that the app never sends anything into the game.
+So the translation can't be written into the addon's bubbles; the box is drawn
+by the app next to them instead.
+
+## The desktop app
+
+The app's own window is a full messenger for everything the addon sends, with
+the translation on top and the original underneath.
+
+<p align="center"><img src="assets/screenshots/app-reply.png" width="820" alt="The app: Pedro's Spanish whispers translated into Turkish"></p>
 
 ### Reading
 
-- The **Whispers**, **Groups** and **Channels** tabs are on the left. A number
-  shows unread lines.
-- Each message shows the translation on top and the original underneath with
-  its language code. Lines in your own language are shown once.
+- **Whispers**, **Groups** and **Channels** tabs with unread counts, names in
+  class colours, and highlighting for lines that mention your character.
+- Each message shows the translation with the original and its language code
+  (`ES`, `RU`, `DE`…) underneath. Lines in your own language are shown once.
 - Hover a message for **Copy**, **Copy original** and **Translate again**
   (with another engine if you like).
-- The header shows who you are talking to and which language they write in.
+- WoW slang is expanded before classic engines see a line (`dg → dungeon`,
+  `pala → paladín`, `хил → целитель`, `tmm → tamam`…).
 
-### Replying in one language
+### Replying from the app
 
-1. Open the conversation.
-2. Type your reply in your own language.
-3. Check the language buttons above the box. The other player's language is
-   already selected. Click another one to change it, or **As typed** to send
-   your text untranslated.
-4. Press **Translate** or Enter. The card shows the translation, the
-   back-translation (↺) and **Copied ✓**.
-5. In WoW: **Enter, Ctrl+V, Enter**. The chat command is already in front
-   (`/w Pedro`, `/p`, `/g`, `/2`...).
+1. Open the conversation and type in your own language.
+2. The other player's language is already selected above the box. Click
+   another one, or **As typed** to send untranslated.
+3. Press **Translate** (or Enter). The reply is copied with the right chat
+   command in front (`/w Pedro`, `/p`, `/g`, `/2`…).
+4. In WoW: **Enter, Ctrl+V, Enter**.
 
-### Replying in several languages
+**Several languages at once:** click **One language** so it says **Many
+languages** (or Ctrl/Shift-click the language buttons), pick ES, DE and FR,
+press Translate, and copy the card you want. Every translation is translated
+back (↺) so you can check it.
 
-1. Click **One language** so that it says **Many languages** (or Ctrl+click /
-   Shift+click the language buttons).
-2. Select every language you want, for example ES, DE and FR.
-3. Press **Translate**. You get one card per language.
-4. Press **Copy** on the card you want and paste it in the game. You can copy
-   another card afterwards; your text stays in the box.
+### Search
 
-### Favourite languages
+**Ctrl+F** searches names, nicknames, notes **and the text of every saved
+message**, original and translation. Conversations found by a message show
+it with 🔍, and the matching messages are outlined when you open it.
 
-- **+ Language** adds any of the 26 languages to the buttons.
-- Right-click a language button to remove it from your favourites.
-- Or tick them in **Settings → Replies → Favourite languages**.
+<p align="center"><img src="assets/screenshots/app-search.png" width="820" alt="Searching for tank in the app: Pedro's messages that mention a tank are outlined"></p>
 
-### Settings
+### Contacts, history, export
+
+- Right-click a person: pin, mute, nickname, note, mark as read, **export the
+  chat as TXT or HTML** (with translations), delete.
+- Whisper history is kept for as long as you choose (1 to 3,650 days) or not
+  at all. Group and channel chat is never written to disk.
+- Up to 10 quick replies of its own; unsent drafts are kept per conversation.
+
+### App settings
 
 | Page | What you set there |
 |---|---|
-| General | Your language (or automatic), interface language, which chat types are translated, showing originals and untranslated lines, AI conversation context, using AI engines for busy channels |
-| Translation engines | Which engines are on, their order, keys and models, and a **Test** button for each engine |
-| Replies | Favourite languages, chat command in front, back-translation, switching to the WoW window after copying (off by default), quick replies |
-| Alerts | Sound, sounds for group chat, flashing taskbar button |
-| Appearance | Theme, font size, always on top, Channels tab |
-| Privacy | Save whisper history, how many days to keep it, delete history |
+| General | Your language (or automatic), interface language (Türkçe/English), which chat types are translated, originals and untranslated lines, AI context, AI engines for busy channels |
+| Translation engines | Engines on/off and their order, keys and models, a **Test** button each, **offline only**, **keep game names** and your extra words |
+| Replies | Favourite languages, chat command in front, back-translation, switching to WoW after copying (off by default), the translation box and its sound, quick replies |
+| Alerts | Sounds, sounds for group chat, flashing taskbar button |
+| Appearance | Midnight (dark) and Daylight themes, font size, always on top, Channels tab |
+| Privacy | Save whisper history, days to keep it, delete history (also forgets the saved quick-reply translations) |
 
 ### Keyboard and mouse
 
 | Input | Action |
 |---|---|
 | Enter in the reply box | Translate (and copy, in one-language mode) |
-| Ctrl+F | Search people |
+| Ctrl+F | Search people and messages |
 | Ctrl+click or Shift+click a language | Select several languages |
 | Right-click a language | Remove it from your favourites |
-| Right-click a person | Pin, mute, nickname, note, mark as read |
+| Right-click a person | Pin, mute, nickname, note, mark as read, export, delete |
 
-## In-game commands
-
-Type these in the WoW chat box. `/inimwhisper` works as well as `/iw`.
-
-| Command | What it does |
-|---|---|
-| `/iw` | Lists all commands |
-| `/iw on` / `/iw off` | Turns sending to the app on or off. When off, the strip is hidden |
-| `/iw test` | Sends 4 sample messages to the app, to check the connection |
-| `/iw status` | Shows whether sending is on, how many lines are waiting, how many lines the filters hid, and whether the strip is visible |
-| `/iw lang en` / `/iw lang tr` | Language of the addon's messages and slang hints (English or Turkish) |
-| `/iw gloss` | Turns the slang hints in your chat frame on or off |
-| `/iw autohide` | Shows the strip only while lines are being sent (on by default). Turn it off to keep the strip on screen all the time |
-| `/iw move` | Unlocks the strip so you can drag it; type it again to lock it |
-| `/iw reset` | Puts the strip back in the bottom-left corner |
-| `/iw channel <type>` | Turns one chat type on or off: `say`, `yell`, `whisper`, `party`, `raid`, `guild`, `officer`, `instance`, `channel` |
-| `/iw block <name>` | Hides a player everywhere, for good |
-| `/iw block <name> day` / `week` | Hides a player for a day or a week |
-| `/iw unblock <name>` | Removes a block |
-| `/iw blocks` | Lists blocked players and when each block ends |
-| `/iw filter add <text>` | Hides public lines that contain that text |
-| `/iw filter remove <text>` | Removes one of your rules |
-| `/iw filter list` | Lists your rules |
-| `/iw spam sellers` | Turns the boost/carry seller rules on or off (on by default) |
-| `/iw spam gold` | Turns the gold website rules on or off (on by default) |
-| `/iw spam recruit` | Turns the guild recruitment rules on or off (off by default) |
-
-Spam rules and your own keywords apply only to public chat (channels, say and
-yell). The block list applies everywhere. Addon settings are saved per account
-in `WTF\Account\<account>\SavedVariables\InimWhisper.lua`.
 
 ## Translation engines
 
@@ -347,9 +444,20 @@ Free limits are the providers' figures as of December 2026 and can change.
 
 - Easiest: **Gemini → Google → MyMemory**.
 - More free AI: **Gemini → OpenRouter → Google → MyMemory**.
-- Private: **Ollama** at the top. Nothing leaves your PC.
+- Private: **Ollama** at the top. Nothing leaves your PC. Tick **Use only
+  engines on this PC (offline)** to be sure: engines that aren't on
+  `localhost` (Ollama, LM Studio, LibreTranslate or Custom) are then never
+  used.
 - Official and stable classic translation: **Microsoft Translator** instead of
   Google.
+
+**Game names.** Class, race, spec, spell, ability, talent, profession, city,
+zone, dungeon and raid names (over 500, such as Frost Mage, Restoration
+Shaman, Stormwind, Blackrock Depths, Enchanter) and item names in
+[brackets] are kept as they are in both directions: "need a tank for
+Blackrock Depths" becomes "Blackrock Depths için tank lazım", not a "water
+tank". You can turn this off or add your own words in **Settings →
+Translation engines**.
 
 **Why an AI engine?** Classic machine translation doesn't know game slang. In
 testing, Google turned `soy pala` into "I'm a shovel" (it means "I'm a
@@ -368,6 +476,108 @@ used.
 ```powershell
 [Environment]::SetEnvironmentVariable("INIMWHISPER_GEMINI_KEY", "your-key", "User")
 ```
+
+## In-game commands
+
+Type these in the WoW chat box. `/inimwhisper` works as well as `/iw`.
+
+| Command | What it does |
+|---|---|
+| `/iw` | Lists all commands |
+| `/iw w` | Opens or closes the InimWhisper window (also: the round button, or a key in Options → Keybindings → AddOns) |
+| `/iw find <text>` | Opens the window and searches names and messages |
+| `/iw on` / `/iw off` | Turns sending to the app on or off. When off, the strip is hidden |
+| `/iw test` | Sends 4 sample messages to the app, to check the connection |
+| `/iw status` | Shows whether sending is on, how many lines are waiting, how many lines the filters hid, and whether the strip is visible |
+| `/iw lang en` / `/iw lang tr` | Language of the addon's messages and slang hints (English or Turkish) |
+| `/iw gloss` | Turns the slang hints in your chat frame on or off |
+| `/iw autohide` | Shows the strip only while lines are being sent (on by default). Turn it off to keep the strip on screen all the time |
+| `/iw move` | Unlocks the strip so you can drag it; type it again to lock it |
+| `/iw reset` | Puts the strip back in the bottom-left corner |
+| `/iw channel <type>` | Turns one chat type on or off: `say`, `yell`, `whisper`, `party`, `raid`, `guild`, `officer`, `instance`, `channel` |
+| `/iw block <name>` | Hides a player everywhere, for good |
+| `/iw block <name> day` / `week` | Hides a player for a day or a week |
+| `/iw unblock <name>` | Removes a block |
+| `/iw blocks` | Lists blocked players and when each block ends |
+| `/iw filter add <text>` | Hides public lines that contain that text |
+| `/iw filter remove <text>` | Removes one of your rules |
+| `/iw filter list` | Lists your rules |
+| `/iw spam sellers` | Turns the boost/carry seller rules on or off (on by default) |
+| `/iw spam gold` | Turns the gold website rules on or off (on by default) |
+| `/iw spam recruit` | Turns the guild recruitment rules on or off (off by default) |
+
+Spam rules and your own keywords apply only to public chat (channels, say and
+yell). The block list applies everywhere. Addon settings are saved per account
+in `WTF\Account\<account>\SavedVariables\InimWhisper.lua`.
+
+## Screenshots
+
+| | |
+|---|---|
+| <img src="assets/screenshots/game-window.png" alt="Addon window and translation box"> | <img src="assets/screenshots/addon-window.png" alt="A whisper conversation"> |
+| The in-game window with the app's translation box next to it: the Trade channel in Turkish, with names in class colours. | A whisper: level, race, class and zone in the header, a note, reactions, "typing…". |
+| <img src="assets/screenshots/addon-market.png" alt="Market board"> | <img src="assets/screenshots/addon-search.png" alt="Search"> |
+| The market board: WTS and WTB lines of the last hour, grouped by item. | Searching messages: "lotus" finds the WTB Black Lotus line. |
+| <img src="assets/screenshots/addon-templates.png" alt="Templates and quick replies"> | <img src="assets/screenshots/addon-gold.png" alt="WoW Gold theme"> |
+| Templates (sent as written) and quick replies (translated) in a group chat. | The WoW Gold theme with the tabs under the window. |
+| <img src="assets/screenshots/addon-settings.png" alt="Addon settings"> | <img src="assets/screenshots/app-groups.png" alt="App group chat"> |
+| Addon settings: notifications, chat, quick replies, templates, blocking and spam. | The app: a German guild line translated into Turkish. |
+| <img src="assets/screenshots/app-search.png" alt="App search"> | <img src="assets/screenshots/app-engines.png" alt="Engine settings"> |
+| The app's search finds words inside messages and outlines them. | Settings → Translation engines: offline only, game names, your own words, engine order. |
+| <img src="assets/screenshots/app-settings.png" alt="General settings"> | <img src="assets/screenshots/app-reply.png" alt="App reply"> |
+| Settings → General. | Whispers translated, with the original underneath. |
+
+Addon pictures come from the WoW UI Simulator running the real addon; app
+pictures use the app's built-in demo (`--demo`). The first picture puts the
+two side by side.
+
+## Installation
+
+### 1. The addon
+
+1. Download `InimWhisper-addon.zip` from the
+   [latest release](../../releases/latest), or use the `addon/InimWhisper`
+   folder from this repository.
+2. Extract it so that you end up with
+   `World of Warcraft\_forever_\Interface\AddOns\InimWhisper\InimWhisper.toc`.
+3. Start the game. Your chat shows
+   `InimWhisper: loaded. Type /iw for options.`
+
+### 2. The app
+
+**Option A: the ready-made program (no Python needed)**
+
+1. Download `InimWhisper.exe` from the [latest release](../../releases/latest).
+2. Put it in a folder of its own, for example `C:\Games\InimWhisper\`. It keeps
+   its settings (`config.json`), whisper history (`history.json`) and saved
+   quick-reply translations (`phrases.json`) next to itself.
+3. Run it. The exe is not code-signed, so Windows SmartScreen may warn you the
+   first time: click **More info → Run anyway**.
+4. Optional: compare the download with `SHA256SUMS.txt` from the release:
+
+   ```powershell
+   Get-FileHash .\InimWhisper.exe -Algorithm SHA256
+   ```
+
+**Option B: run from source**
+
+1. Install [Python 3.12 or newer](https://www.python.org/downloads/) and tick
+   "Add python.exe to PATH".
+2. Run `app\start.bat`. The first start creates a virtual environment and
+   installs the pinned dependencies (mss, numpy, pillow, pywebview).
+
+### 3. First run
+
+1. Run WoW in **Windowed** or **Windowed (Fullscreen)** mode. Exclusive
+   fullscreen can't be captured.
+2. Log in. Within a few seconds the bottom-left corner of the app says
+   **Connected**, or **Ready · waiting for chat** when the strip is hidden
+   because chat is quiet.
+3. Type `/iw test` in the game. Four sample messages in Spanish, Portuguese,
+   Russian and German appear in the app.
+
+Want to look around without the game? Run `app\demo.bat` or
+`InimWhisper.exe --demo`.
 
 ## Supported languages
 
@@ -391,8 +601,9 @@ translation.
 | Read or change game files | ✔ Never. The app only sees the screen pixels of the WoW window |
 | Read or write game memory | ✔ Never. It doesn't open the game process; it finds the WoW window by its title |
 | Send keys, clicks or other input to the game | ✔ Never. Replies go to the clipboard and you paste them |
-| Automate gameplay | ✔ Never. The addon only listens to chat events and draws the strip |
-| Send chat from the addon | ✔ Never. No `SendChatMessage`, no addon messages, no protected functions |
+| Automate gameplay | ✔ Never. The addon only listens to chat events, draws the strip and shows its window |
+| Send chat by itself | ✔ Never. A message leaves the InimWhisper window only when you press Ctrl+V (or Enter with "As typed"), to the conversation that is open: a person, your group or a channel you are in, like any messenger addon. No protected functions |
+| Talk to other players' add-ons in the background | To a person you whisper with, the window sends one small, invisible add-on message at most every 5 minutes: "I use InimWhisper", with your level, class, race and zone. If they use it too, they answer the same way and both windows show "uses InimWhisper". Between two InimWhisper users it can also send a reaction you chose, and "typing…" at most once every 5 seconds while you type; both can be turned off. Nothing else is ever sent this way |
 
 ### Your data
 
@@ -402,6 +613,9 @@ translation.
   your Windows account on this PC can decrypt them; a copied `config.json` is
   useless anywhere else. Keys saved by older versions are encrypted on the
   next start.
+- **Quick-reply translations**: translations of short replies (up to 80
+  characters) are kept in `phrases.json` so they are never paid for twice.
+  Deleting the history in **Settings → Privacy** deletes them too.
 - **Whisper history** is kept in `history.json` next to the app for as long as
   you choose, and can be turned off or deleted in **Settings → Privacy**.
   Group and channel chat is never saved.
@@ -426,11 +640,12 @@ translation.
 | XSS | Chat is never inserted as HTML (`textContent` only); strict Content-Security-Policy (`script-src 'self'`); no `innerHTML` in the interface |
 | CSRF, CORS | Not applicable: the app exposes no HTTP API. The interface is served by pywebview's local server on `127.0.0.1`, which holds only the static interface files |
 | Rate limiting | At most 40 engine requests a minute in total; an engine that hits its limit rests for 10 minutes. More than 10 strip lines a second are rejected (the addon sends at most about 7) |
+| Pasted translations | The InimWhisper window sends a pasted translation only if its tag matches the request you just made in that same conversation, and only to that person. Anything else stays in the box |
 | Screen spoofing | The app captures only the WoW window and accepts the strip only inside it, so a look-alike strip in another window (a web page, a video) can't inject fake chat |
 | Secrets management | Keys are encrypted with DPAPI. Requests that carry a key never follow redirects, so a key can't be passed on to another server. Keys travel in headers, never in URLs, error messages or the log. Server answers are capped at 2 MB |
 | Environment variables | `INIMWHISPER_<ENGINE>_<FIELD>` is supported for every engine field |
 | Dependencies | Pinned versions, checked with `pip-audit`: no known vulnerabilities |
-| Addon | Sends nothing to chat or addon channels. User rules use plain-text matching (`string.find(..., 1, true)`), never Lua patterns. Secret values are skipped |
+| Addon | Sends chat only when you press Ctrl+V or Enter, to the open conversation; addon messages only as described above. User rules use plain-text matching (`string.find(..., 1, true)`), never Lua patterns. Secret values are skipped |
 
 Found a security problem? Please report it privately through
 [a security advisory](../../security/advisories/new) instead of a public issue.
@@ -444,7 +659,7 @@ has eight rules. This is how InimWhisper meets each of them:
 |---|---|---|
 | 1 | Add-ons must be free of charge | ✔ Completely free under the GPLv3. No paid version, no paid service, no account |
 | 2 | Add-on code must be completely visible | ✔ The addon is plain Lua and the app is plain Python, both open source in this repository. Nothing is obfuscated |
-| 3 | Add-ons must not negatively impact realms or other players | ✔ It never sends chat or addon messages. It updates a small strip at most about 7 times a second, and only while there is chat to send |
+| 3 | Add-ons must not negatively impact realms or other players | ✔ One message per key press, only to the open conversation, never on its own. Tiny add-on messages only to whisper partners: a hello at most every 5 minutes, and between InimWhisper users a reaction you chose or "typing…" at most every 5 seconds (can be turned off). The strip is updated at most about 7 times a second, and only while there is something to send |
 | 4 | Add-ons may not advertise | ✔ No ads or links anywhere in the game |
 | 5 | Add-ons may not solicit donations | ✔ No donation requests in the game |
 | 6 | No offensive content | ✔ None |
@@ -453,8 +668,14 @@ has eight rules. This is how InimWhisper meets each of them:
 
 Extra steps that keep the risk low:
 
-- The app never types into the game. You press **Enter, Ctrl+V, Enter**
-  yourself; there are no macros, no auto-send and no simulated keys.
+- The app never types into the game. You press **Enter, Ctrl+V, Enter** (or,
+  in the InimWhisper window, **Enter, Ctrl+V**) yourself; there are no macros
+  and no simulated keys.
+- The app writes to the clipboard only when you ask: when you copy a reply in
+  the app, or press Enter in the InimWhisper window.
+- The translation box is an ordinary window of the app, shown only while WoW
+  is in front. It never takes the keyboard or the focus; it only takes the
+  mouse wheel, to scroll.
 - The app doesn't attach to the game process. It captures only the WoW window
   and reads only the strip that its own addon draws on purpose.
 - The strip is on screen only while there is chat to send.
@@ -477,9 +698,11 @@ risk.
 | Problem | What to try |
 |---|---|
 | The app keeps saying **Looking for WoW…** | Run WoW in Windowed or Windowed (Fullscreen) mode. Check that the addon is enabled (`/iw status` should answer). Type `/iw test` |
+| No "Translation ready" box next to the InimWhisper window | Run WoW in Windowed or Windowed (Fullscreen) mode, keep the app running, and check Settings → Replies → translation box. The box shows only while WoW is the window in front |
 | It says **Ready · waiting for chat** | That's normal: the strip is hidden because chat is quiet. The next line comes through as usual |
 | Lines arrive late or not at all | Keep the bottom-left corner of the WoW window visible (no other window on top of it). Use `/iw reset` if you moved the strip |
 | Nothing after changing resolution or UI scale | Wait a few seconds; the app finds the strip again. If not, type `/iw reset` |
+| The status bar says "Strip lost" or "no strip" | Hover it for help. "Lost": the UI scale or resolution changed, type `/reload`; make sure nothing covers the bottom-left corner. "No strip": enable the addon and run WoW in Windowed or Windowed (Fullscreen) mode |
 | Slang is translated oddly | Turn on Gemini, OpenRouter or Ollama and put it first |
 | An engine shows "resting" | It hit its free limit. The next engine takes over; the rest time is shown in Settings |
 | A key is rejected | Check it with the **Test** button. Keys saved on another PC or Windows account can't be decrypted here; enter them again |
@@ -490,6 +713,34 @@ Command-line options: `--demo` (sample chat, no game needed), `--cli-demo`
 (translate the sample chat in the console with your engines),
 `--image screenshot.png` (look for a strip in a screenshot), `--debug` (opens
 the developer tools).
+
+## FAQ
+
+**Do I need the app?** For translation, yes. The window, links, market
+board, search, blocking and spam filter work with the addon alone.
+
+**Why Ctrl+V and not automatic sending?** Add-ons can't receive anything
+from outside the game, and the app never types into the game. The app puts
+the translation on the clipboard and your own Ctrl+V brings it in. The
+translation starts with a short tag (`[iw:12]`) so the window knows it is the
+answer to your request; the tag is removed before sending.
+
+**Can translations appear inside the addon's bubbles?** No: that would need
+the app to send data into the game. The translation box is drawn next to the
+window instead, and follows it.
+
+**Is it free?** Yes, completely (GPLv3). Google (web), MyMemory and Lingva
+need no key; Gemini, OpenRouter, Groq and others have free keys.
+
+**Does it cost my free AI quota on busy channels?** Not by default: AI engines
+are used for whispers, groups, guild and your replies; channels go to classic
+engines. Quick-reply translations are saved and never paid for twice.
+
+**Where are my messages stored?** In the game's SavedVariables (the window's
+history) and, if you allow it, in `history.json` next to the app (whispers
+only). Deleting the addon doesn't delete SavedVariables; delete
+`WTF\Account\<account>\...\SavedVariables\InimWhisper.lua` with the game
+closed, or delete conversations in the window.
 
 ## Building and testing
 
@@ -539,7 +790,9 @@ gamma and colour changes), version, sequence number, length and a two-part
 Fletcher checksum (mod 4093), followed by the payload and end markers. Up to
 727 bytes per line. Payloads are tab-separated: a hello line (`H`, version,
 locale, player, realm) and chat lines (`M`, chat type, label, channel number,
-sender, class, flags, text).
+sender, class, flags, text), translate requests from the InimWhisper window (`T`, request id,
+conversation, language or `auto`, text) and the window's position (`P`, shown,
+x, y, width, height as parts of the screen, conversation).
 
 ## Project layout
 
@@ -550,14 +803,19 @@ addon/InimWhisper/        WoW addon (Lua)
   Encoder.lua             IWB1 encoder
   Filter.lua              spam rules and block list
   Gloss.lua               slang hints
+  Window.lua              the InimWhisper window (/iw w)
+  Bindings.xml            key binding for the window
+  Media/                  icons, theme shapes and their licence notice
   logo.tga                addon list icon
   tests/                  tests for the WoW UI Simulator (not shipped)
 app/                      desktop app (Python + HTML)
   inimwhisper.py          main program and the API for the interface
   bridge.py               screen capture and IWB1 decoder
   engines.py              translation engines and fallback chain
+  gameterms.py            game names kept untranslated (classes, spells, zones…)
   langdetect.py           offline language detection
   slang.py                slang expansion for classic engines
+  overlay.py              the translation box next to the InimWhisper window
   store.py                settings, validation and history
   winutil.py              clipboard, window and DPAPI helpers
   ui/                     interface (HTML, CSS, JavaScript)
@@ -570,6 +828,18 @@ tests/                    test suite
 
 InimWhisper is free software: you can redistribute it and/or modify it under
 the terms of the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+
+- The idea of passing chat through a screen strip comes from
+  [Forever Translate](https://github.com/nifflas3092/forever-translate) (MIT).
+- Many messenger features were inspired by
+  [Whisper Messenger](https://www.curseforge.com/wow/addons/whisper-messenger)
+  (MIT). The WoW, WoW Gold, ElvUI, Jade and Warm colour themes follow its
+  presets, and the window's icons and the chat-bubble button in `addon/InimWhisper/Media` come from it
+  and from [Tabler Icons](https://tabler.io/icons) (MIT); see
+  `Media/LICENSE-icons.txt`.
+- The reaction pictures (`Media/reactions.tga`) are
+  [Twemoji](https://github.com/jdecked/twemoji) by Twitter, Inc. and other
+  contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered
 trademarks of Blizzard Entertainment, Inc. InimWhisper is not affiliated with
