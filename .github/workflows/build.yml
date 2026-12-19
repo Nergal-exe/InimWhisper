@@ -68,9 +68,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14       # Apple Silicon (M1 and newer)
+          - runner: macos-latest   # Apple Silicon (M1 and newer)
             arch: arm64
-          - runner: macos-13       # Intel Macs
+          - runner: macos-15-intel # Intel Macs
             arch: intel
     runs-on: ${{ matrix.runner }}
     permissions:
