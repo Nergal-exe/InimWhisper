@@ -30,7 +30,7 @@ import store
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
