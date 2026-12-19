@@ -46,7 +46,7 @@
       this.config = {
         my_language: "auto", ui_language: EN ? "en" : "tr", engines: ["google", "lingva", "mymemory"], engine_settings: {},
         ai_context: true, show_original: true, show_untranslated: true, back_translate: true, chat_prefix: true,
-        jump_to_wow: false, save_history: true, history_days: 30, always_on_top: false, theme: "midnight", font_scale: 1,
+        jump_to_wow: false, save_history: true, history_days: 30, always_on_top: false, theme: "midnight", font_scale: 1, chat_scale: 1,
         sound: "chime", sound_groups: false, flash_window: true, channels_tab: true,
         translate: {}, favorite_languages: EN ? ["es", "de", "fr", "ru", "tr"] : ["en", "de", "fr", "es", "ru"],
         quick_replies: EN ? ["on my way", "one minute", "thanks!"] : ["geliyorum", "bir dakika", "teşekkürler!"], contacts: {}, drafts: {},

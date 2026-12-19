@@ -40,8 +40,10 @@ const S = {
 const T = (key, ...args) => {
   const table = window.I18N[S.uiLang] || window.I18N.en;
   const v = table[key] ?? window.I18N.en[key] ?? key;
-  return typeof v === "function" ? v(...args) : v;
+  const out = typeof v === "function" ? v(...args) : v;
+  return IS_MAC && typeof out === "string" ? out.replace(/Ctrl\+V/g, "Cmd+V").replace(/Ctrl\+F/g, "Cmd+F") : out;
 };
+const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent || "");
 
 // ---------------------------------------------------------------- boot
 
@@ -84,9 +86,14 @@ function applyState(st) {
   S.resting = st.translator.resting;
   document.documentElement.lang = S.uiLang;
   document.body.dataset.theme = S.cfg.theme || "midnight";
-  document.documentElement.style.setProperty("--scale", S.cfg.font_scale || 1);
+  applyScale(S.cfg);
   if (!S.cfg.channels_tab && S.section === "channels") S.section = "whispers";
   translateStatic();
+}
+
+function applyScale(cfg) {
+  document.documentElement.style.setProperty("--scale", cfg.font_scale || 1);
+  document.documentElement.style.setProperty("--chat", cfg.chat_scale || 1);
 }
 
 function translateStatic() {
@@ -542,7 +549,7 @@ function renderLangbar() {
   for (const x of picked) if (x && !codes.includes(x)) codes.push(x);
   const chip = (code, label, title) => h("button", {
     type: "button", text: label, title, "aria-pressed": String(picked.includes(code)),
-    onclick: (e) => toggleTarget(c, code, e.ctrlKey || e.shiftKey || picked.length > 1 || multiMode),
+    onclick: (e) => toggleTarget(c, code, e.ctrlKey || e.metaKey || e.shiftKey || picked.length > 1 || multiMode),
     oncontextmenu: (e) => { if (!code) return; e.preventDefault(); favMenu(code, e.clientX, e.clientY); },
   });
   bar.append(chip("", T("noTranslateChip"), T("noTranslate")));
@@ -839,7 +846,9 @@ function pageLook(box) {
   box.append(field(T("theme"), select([["midnight", T("themeMidnight")], ["daylight", T("themeDaylight")]],
     draft.theme || "midnight", (v) => { draft.theme = v; document.body.dataset.theme = v; })));
   box.append(field(T("fontScale"), select([["0.9", "90%"], ["1", "100%"], ["1.1", "110%"], ["1.25", "125%"], ["1.4", "140%"]],
-    String(draft.font_scale || 1), (v) => { draft.font_scale = Number(v); document.documentElement.style.setProperty("--scale", v); })));
+    String(draft.font_scale || 1), (v) => { draft.font_scale = Number(v); applyScale(draft); })));
+  box.append(field(T("chatScale"), select([["0.85", "85%"], ["1", "100%"], ["1.15", "115%"], ["1.3", "130%"], ["1.5", "150%"], ["1.75", "175%"]],
+    String(draft.chat_scale || 1), (v) => { draft.chat_scale = Number(v); applyScale(draft); }), T("chatScaleHelp")));
   box.append(checkbox(T("onTop"), () => draft.always_on_top, (v) => { draft.always_on_top = v; }));
   box.append(checkbox(T("channelsTab"), () => draft.channels_tab !== false, (v) => { draft.channels_tab = v; }));
 }
@@ -873,12 +882,12 @@ function bindStatic() {
   $("settings-save").addEventListener("click", saveSettings);
   $("settings-cancel").addEventListener("click", () => {
     document.body.dataset.theme = S.cfg.theme || "midnight";
-    document.documentElement.style.setProperty("--scale", S.cfg.font_scale || 1);
+    applyScale(S.cfg);
     $("settings").close();
   });
   $("settings").addEventListener("close", () => {
     document.body.dataset.theme = S.cfg.theme || "midnight";
-    document.documentElement.style.setProperty("--scale", S.cfg.font_scale || 1);
+    applyScale(S.cfg);
   });
   let searchTimer = null;
   $("search").addEventListener("input", (e) => {
@@ -907,7 +916,7 @@ function bindStatic() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hideMenus();
-    if (e.ctrlKey && e.key === "f") { e.preventDefault(); $("search").focus(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === "f") { e.preventDefault(); $("search").focus(); }
   });
   window.addEventListener("focus", () => {
     S.api.set_active(S.active, true);

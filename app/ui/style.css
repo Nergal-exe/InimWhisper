@@ -6,6 +6,7 @@
   --font-ui: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
   --font-text: "Segoe UI Variable Text", "Segoe UI", "Noto Sans", system-ui, sans-serif;
   --scale: 1;
+  --chat: 1;
 
   /* game chat colours */
   --c-whisper: #ff80ff;
@@ -178,13 +179,13 @@ svg { width: 18px; height: 18px; fill: currentColor; }
 .log { flex: 1; overflow-y: auto; padding: 14px 24px 18px; }
 .day { text-align: center; color: var(--faint); font-size: .78em; margin: 16px 0 8px; }
 
-.msg { display: grid; grid-template-columns: 1fr; padding: 3px 10px 3px 12px; margin: 0 -12px; border-radius: var(--r-s); position: relative; }
+.msg { font-size: calc(14px * var(--scale) * var(--chat)); display: grid; grid-template-columns: 1fr; padding: 3px 10px 3px 12px; margin: 0 -12px; border-radius: var(--r-s); position: relative; }
 .msg.first { margin-top: 10px; }
 .msg.mention { background: var(--mention); box-shadow: inset 2px 0 0 var(--gold); }
 .msg .meta { display: flex; gap: 8px; align-items: baseline; }
-.msg .who { font: 600 calc(13.5px * var(--scale)) var(--font-ui); color: var(--name, var(--text)); }
+.msg .who { font: 600 calc(13.5px * var(--scale) * var(--chat)) var(--font-ui); color: var(--name, var(--text)); }
 .msg .at { font-size: .74em; color: var(--faint); }
-.msg .main { font-size: calc(15px * var(--scale)); max-width: 72ch; overflow-wrap: anywhere; }
+.msg .main { font-size: calc(15px * var(--scale) * var(--chat)); max-width: 72ch; overflow-wrap: anywhere; }
 .msg .orig {
   max-width: 72ch; color: var(--muted); font-size: .86em; overflow-wrap: anywhere;
   padding-left: 10px; border-left: 2px solid var(--line); margin: 2px 0 2px 1px;
