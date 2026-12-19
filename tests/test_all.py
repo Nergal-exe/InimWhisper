@@ -911,22 +911,23 @@ class AddonWindowTests(unittest.TestCase):
         ev(self.wframe, "CHAT_MSG_CHANNEL", "WTS ore", "Bob-Realm", "", "2. Trade - City", "", "", 0, 2,
            "Trade - City", 0, 1, "Player-2")
         convs = self.g.InimWhisperCharDB.convs
-        party, trade = convs["g:party"], convs["c:trade"]
+        pkey = next(k for k in convs.keys() if k.startswith("g:party:"))
+        party, trade = convs[pkey], convs["c:trade"]
         self.assertEqual((party.kind, party.chat, party.msgs[1].s, party.msgs[1].c), ("g", "party", "Tank", "PALADIN"))
         self.assertEqual((trade.kind, trade.num), ("c", 2))
-        self.assertEqual([c.name for c in self.W.Sorted(None, "g").values()], ["Party"])
+        self.assertTrue([c.name for c in self.W.Sorted(None, "g").values()][0].startswith("Party · "))
         self.assertEqual(list(self.W.Sorted(None, "w").values()), [])
         # group lines don't pop up a notice like whispers
-        self.assertEqual(self.g.InimWhisperCharDB.convs["g:party"].unread, 1)
+        self.assertEqual(party.unread, 1)
         self.W.Show()
-        self.W.Select("g:party")
+        self.W.Select(pkey)
         self.assertTrue(self.W.SendText("ok!"))
         self.W.Select("c:trade")
         self.assertTrue(self.W.SendText("wtb"))
         self.assertEqual(self.sent(), [("ok!", "PARTY"), ("wtb", "CHANNEL", 2)])   # nil target dropped
         # while the game blocks add-on chat, the text goes into the game's chat box
         lua.execute("Locked = true")
-        self.W.Select("g:party")
+        self.W.Select(pkey)
         self.assertTrue(self.W.SendText("brb"))
         self.assertEqual(list(self.g.Opened.values()), ["/p brb"])
         self.assertEqual(len(self.sent()), 2)
@@ -992,6 +993,121 @@ class AddonWindowTests(unittest.TestCase):
         self.g.InimWhisperCharDB.openOnWhisper = False
         self.W.OpenWhisper("Pedro-Realm")
         self.assertIsNone(convs["w:Pedro"])
+
+    def test_new_group_new_conversation_and_hooks(self):
+        lua = self.lua
+        lua.execute("""
+          InGroupNow, Now = true, 1000
+          function IsInGroup() return InGroupNow end
+          time = function() return Now end
+          Hooks = {}
+          function hooksecurefunc(a, b, c)
+            local t, k, f = a, b, c
+            if type(a) == "string" then t, k, f = _G, a, b end
+            local old = t[k]
+            t[k] = function(...) local r = old(...); f(...); return r end
+          end
+          ChatFrameUtil = { SendTell = function() end, SendBNetTell = function() end }
+          local box = { SetText = function() end }
+          function ChatFrameUtil.GetActiveWindow() return box end
+          Deact = 0
+          function ChatFrameUtil.DeactivateChat() Deact = Deact + 1 end
+          Invited, ByName = {}, {}
+          function BNInviteFriend(id) Invited[#Invited + 1] = id end
+          C_PartyInfo = { InviteUnit = function(n) ByName[#ByName + 1] = n end }
+          function GetRealmName() return "Realm" end
+          function BNGetNumFriends() return 1 end
+          FriendRealm = "Realm"
+          C_BattleNet = {
+            GetFriendAccountInfo = function() return { accountName = "|Kq1|k", battleTag = "Punkd#123",
+              bnetAccountID = 7 } end,
+            GetAccountInfoByID = function() return { battleTag = "Punkd#123", gameAccountInfo = {
+              isOnline = true, clientProgram = "WoW", characterName = "Warhorn", realmName = FriendRealm,
+              gameAccountID = 42 } } end,
+          }
+        """)
+        ev = self.wframe.onOnEvent
+        self.W.UpdateGroupSession()
+        ev(self.wframe, "CHAT_MSG_PARTY", "hi", "Tank-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-1")
+        convs = self.g.InimWhisperCharDB.convs
+        self.assertIsNotNone(convs["g:party:1000"])
+        # leave, then a new group later: a new conversation, the old one stays
+        lua.execute("InGroupNow, Now = false, 1500")
+        ev(self.wframe, "GROUP_LEFT")
+        lua.execute("InGroupNow, Now = true, 2000")
+        ev(self.wframe, "GROUP_JOINED")
+        ev(self.wframe, "CHAT_MSG_PARTY", "yo", "Heal-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-2")
+        self.assertEqual(convs["g:party:2000"].msgs[1].x, "yo")
+        self.assertEqual(convs["g:party:1000"].msgs[1].x, "hi")
+        # guild stays one conversation
+        ev(self.wframe, "CHAT_MSG_GUILD", "gz", "Mira-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-3")
+        self.assertIsNotNone(convs["g:guild"])
+        # the game's new whisper functions open this window
+        self.W.HookWhispers()
+        lua.execute('ChatFrameUtil.SendTell("Kael-Realm")')
+        self.assertEqual(self.W.Current().key, "w:Kael")
+        self.assertEqual(self.g.Deact, 1)
+        lua.execute('ChatFrameUtil.SendBNetTell("|Kq1|k")')
+        self.assertEqual(self.W.Current().key, "w:Punkd")
+        # Battle.net friend: invited through the game account, like the Friends list
+        self.W.InviteBNet(convs["w:Punkd"])
+        self.assertEqual(list(self.g.Invited.values()), [42])
+        # they lead another group: ask to join it instead
+        lua.execute("""
+          function GetDisplayedInviteType(guid) return guid == "Player-9" and "REQUEST_INVITE" or "INVITE" end
+          Requested = {}
+          function BNRequestInviteFriend(id) Requested[#Requested + 1] = id end
+          local old = C_BattleNet.GetAccountInfoByID
+          C_BattleNet.GetAccountInfoByID = function(...) local i = old(...); i.gameAccountInfo.playerGuid = "Player-9"; return i end
+        """)
+        self.W.InviteBNet(convs["w:Punkd"])
+        self.assertEqual(list(self.g.Requested.values()), [42])
+        # no game account at hand: invited by name
+        lua.execute("C_BattleNet.InviteFriend = function() error('no') end; BNInviteFriend = nil")
+        lua.execute("GetDisplayedInviteType = nil")
+        self.W.InviteBNet(convs["w:Punkd"])
+        self.assertEqual(list(self.g.ByName.values()), ["Warhorn"])
+        # anyone else (a whisper, Trade, General): on WoW Forever by the bare name
+        lua.execute("function GetBuildInfo() return '1.0', '1', 'x', 16001 end")
+        self.assertTrue(self.W.Invite("Tradeguy-Realm"))
+        self.assertTrue(self.W.Invite("Plain"))
+        self.assertEqual(list(self.g.ByName.values())[-2:], ["Tradeguy", "Plain"])
+        # the game keeps InviteUnit to itself: its own player menu opens instead
+        lua.execute("""
+          C_PartyInfo.InviteUnit = nil
+          Popup = {}
+          function UnitPopup_OpenMenu(which, ctx) Popup[#Popup + 1] = which .. ":" .. ctx.name end
+        """)
+        self.assertTrue(self.W.Invite("Lfgguy-Realm"))
+        self.assertEqual(list(self.g.Popup.values()), ["FRIEND:Lfgguy"])
+        lua.execute("GetBuildInfo = nil")
+        # R to reply, /w typed in the game's box: the box is in whisper mode
+        lua.execute("""
+          EditBox = { attrs = { chatType = "WHISPER", tellTarget = "Mira-Realm", stickyType = "WHISPER" },
+            GetAttribute = function(self, k) return self.attrs[k] end,
+            SetAttribute = function(self, k, v) self.attrs[k] = v end,
+            GetText = function() return "hey" end, SetText = function() end }
+        """)
+        self.assertTrue(self.W.CheckEditBox(self.g.EditBox))
+        self.assertEqual(self.W.Current().key, "w:Mira")
+        self.assertEqual(self.g.EditBox.attrs.stickyType, "SAY")      # the game's box talks normally again
+        self.assertIsNone(self.g.EditBox.attrs.tellTarget)
+        lua.execute('EditBox.attrs.chatType = "SAY"')
+        self.assertFalse(self.W.CheckEditBox(self.g.EditBox))
+        # the group's own name from the game: same name, same conversation; new name, new one
+        ev(self.wframe, "GROUP_JOINED", 1, "Party-A")
+        lua.execute("Now = 3000")
+        ev(self.wframe, "GROUP_JOINED", 1, "Party-A")
+        ev(self.wframe, "GROUP_JOINED", 2, "Instance-X")   # the instance group doesn't count
+        ev(self.wframe, "CHAT_MSG_PARTY", "a", "Tank-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-1")
+        key_a = [k for k in convs.keys() if k.startswith("g:party:")]
+        lua.execute("Now = 4000")
+        ev(self.wframe, "GROUP_JOINED", 1, "Party-B")
+        ev(self.wframe, "CHAT_MSG_PARTY", "b", "Tank-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-1")
+        self.assertEqual(convs["g:party:4000"].msgs[1].x, "b")
+        self.assertNotIn("g:party:3000", key_a)
+        ev(self.wframe, "GROUP_LEFT", 1, "Party-B")
+        self.assertEqual(convs["g:party:4000"].left, 4000)
 
     def test_links_are_kept_clickable_and_put_back(self):
         link = "|cff1eff00|Hitem:6807::::::::37:::::::|h[Frog Leg Stew]|h|r"
@@ -1131,6 +1247,92 @@ class ExportTests(unittest.TestCase):
         page = store.export_text(conv, msgs, "html")
         self.assertIn("hola &lt;b&gt;", page)
         self.assertNotIn("<b>", page.split("<body>")[1].replace("<body>", ""))
+
+
+class MacTests(unittest.TestCase):
+    """macutil.py with stand-ins for macOS's own modules: only the WoW window
+    is captured, in its own pixels; keys go to the Keychain."""
+
+    def setUp(self):
+        import types
+        self.saved = {k: sys.modules.get(k) for k in ("Quartz", "keyring", "AppKit")}
+        q = types.ModuleType("Quartz")
+        for i, name in enumerate(["kCGWindowListOptionOnScreenOnly", "kCGWindowListExcludeDesktopElements",
+                                  "kCGNullWindowID", "kCGWindowListOptionIncludingWindow",
+                                  "kCGWindowImageBoundsIgnoreFraming", "kCGWindowImageBestResolution"]):
+            setattr(q, name, 1 << i)
+        q.kCGWindowOwnerName, q.kCGWindowLayer, q.kCGWindowBounds, q.kCGWindowNumber = "own", "lay", "b", "num"
+        self.asked = []
+        q.CGWindowListCopyWindowInfo = lambda opt, wid: [
+            {"own": "Finder", "lay": 0, "b": {"X": 0, "Y": 0, "Width": 900, "Height": 900}, "num": 1},
+            {"own": "World of Warcraft", "lay": 0, "b": {"X": 100, "Y": 50, "Width": 800, "Height": 600},
+             "num": 77}]
+        q.CGRectMake = lambda x, y, w, h: (x, y, w, h)
+
+        class Img:
+            def __init__(self, w, h):
+                self.w, self.h = w, h
+
+        def create(rect, opt, wid, img_opt):
+            self.asked.append((rect, wid))
+            return Img(int(rect[2] * 2), int(rect[3] * 2))   # a Retina screen
+        q.CGWindowListCreateImage = create
+        q.CGImageGetWidth = lambda img: img.w
+        q.CGImageGetHeight = lambda img: img.h
+        q.CGImageGetBytesPerRow = lambda img: img.w * 4
+        q.CGImageGetDataProvider = lambda img: img
+        q.CGDataProviderCopyData = lambda img: bytes(img.w * img.h * 4)
+        k = types.ModuleType("keyring")
+        self.vault = {}
+        k.set_password = lambda svc, acc, pw: self.vault.__setitem__((svc, acc), pw)
+        k.get_password = lambda svc, acc: self.vault.get((svc, acc))
+        sys.modules["Quartz"], sys.modules["keyring"] = q, k
+        sys.modules.pop("AppKit", None)
+        import importlib
+        import macutil
+        self.mac = importlib.reload(macutil)
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+    def test_window_capture_and_keychain(self):
+        mac = self.mac
+        self.assertEqual(mac.wow_area(), (0, 0, 1600, 1200))          # window pixels, Retina 2x
+        cap = mac.capture()
+        self.assertEqual(cap.window_id, 77)
+        shot = cap.grab({"left": 10, "top": 20, "width": 200, "height": 30})
+        self.assertEqual(shot.shape, (30, 200, 4))
+        rect, wid = self.asked[-1]
+        self.assertEqual((rect, wid), ((105.0, 60.0, 100.0, 15.0), 77))  # back to screen points, WoW only
+        self.assertEqual(mac.wow_screen_area(), (100, 50, 900, 650))
+        locked = mac.protect("AIza-secret")
+        self.assertTrue(locked.startswith("keychain:"))
+        self.assertNotIn("AIza", locked)
+        self.assertEqual(mac.unprotect(locked), "AIza-secret")
+        self.assertEqual(mac.unprotect("dpapi:abc"), "")     # a Windows key can't be read on a Mac
+        self.assertEqual(mac.unprotect("plain"), "plain")
+        # the strip reader takes the capture in place of mss
+        reader = bridge.BridgeReader(lambda p: None, lambda s: None, mac.wow_area, capture=mac.capture)
+        self.assertIs(reader.capture, mac.capture)
+
+    def test_group_ids_and_overlay_page(self):
+        import overlay_web
+        box = overlay_web.WebOverlay("tr", area=lambda: None, in_front=lambda: False, sound=False)
+        box.set_state("ready", "voy", "geliyorum")
+        self.assertIn("⌘V", box._data()["btitle"])
+        box.set_conversation({"title": "Grup", "lines": [("tr", "<b>hi</b>", "21:04", "Juste", "#F58CBA")]})
+        self.assertIn("&lt;b&gt;hi", box._data()["log"])   # chat is never HTML
+        self.assertIn("<script>", overlay_web.PAGE)
+        # the app keeps one party chat for the addon's many groups
+        import store
+        h = store.History({"save_history": False})
+        h.convs["g:party"] = {"id": "g:party", "messages": []}
+        self.assertIs(h.find_conv("g:party:1734600000", loose=True), h.convs["g:party"])
+        self.assertIsNone(h.find_conv("g:party:1734600000"))
 
 
 class OverlayFlowTests(unittest.TestCase):
