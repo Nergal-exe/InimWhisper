@@ -41,9 +41,13 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem dist -File | ForEach-Object {
+          # List the files first: writing SHA256SUMS.txt into dist while it is
+          # being listed would make Get-FileHash read the file being written.
+          $files = @(Get-ChildItem dist -File)
+          $lines = $files | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          }
+          $lines | Out-File -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
