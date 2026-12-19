@@ -1,0 +1,59 @@
+# Builds InimWhisper.exe and the addon zip on GitHub's Windows machines when a
+# tag like v1.0.0 is pushed, runs the tests first, and attaches the files with
+# SHA-256 checksums to the release.
+name: Build release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Tests
+        run: python -m unittest discover tests -v
+      - name: Build InimWhisper.exe
+        run: >
+          pyinstaller --onefile --windowed --noconfirm --name InimWhisper
+          --icon assets/InimWhisper.ico --add-data "app/ui;ui" --paths app app/inimwhisper.py
+      - name: Package the addon
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/zip | Out-Null
+          Copy-Item -Recurse addon/InimWhisper build/zip/InimWhisper
+          Remove-Item -Recurse -Force build/zip/InimWhisper/tests
+          Compress-Archive -Path build/zip/InimWhisper -DestinationPath dist/InimWhisper-addon.zip
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InimWhisper
+          path: dist/*
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/InimWhisper.exe
+            dist/InimWhisper-addon.zip
+            dist/SHA256SUMS.txt
