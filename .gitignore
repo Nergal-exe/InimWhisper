@@ -1,0 +1,14 @@
+.venv/
+app/.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+app/config.json
+app/history.json
+app/*.tmp
+app/inimwhisper.log
+build-exe.log
+.claude/
+WoW_Simulator_Baslat.cmd
