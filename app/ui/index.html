@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>InimWhisper</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="midnight">
+<div id="app" class="app">
+  <aside class="side" aria-label="Conversations">
+    <header class="side-head">
+      <div class="brand"><img class="brand-logo" src="logo.png" alt="" width="34" height="34"><span>InimWhisper</span></div>
+      <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm8.1-2.4.1-1.1-.1-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-1a8 8 0 0 0 1.9 1.1l.4 2.6h4l.4-2.6a8 8 0 0 0 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
+      </button>
+    </header>
+    <div class="search">
+      <input id="search" type="search" autocomplete="off" data-i18n-placeholder="search">
+    </div>
+    <nav class="sections" id="sections" role="tablist"></nav>
+    <ul class="contacts" id="contacts" role="listbox"></ul>
+    <footer class="status" id="status" aria-live="polite">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-text"></span>
+      <span class="status-engine" id="status-engine"></span>
+    </footer>
+  </aside>
+
+  <main class="chat" id="chat">
+    <div class="empty" id="empty"></div>
+    <header class="chat-head" id="chat-head" hidden>
+      <div class="who">
+        <h1 id="chat-title"></h1>
+        <p id="chat-sub"></p>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="chip" id="btn-pin"></button>
+        <button type="button" class="chip" id="btn-mute"></button>
+      </div>
+    </header>
+    <div class="log" id="log" role="log" aria-live="polite" hidden></div>
+    <div class="results" id="results" aria-live="polite" hidden></div>
+    <div class="langbar" id="langbar" role="group" hidden></div>
+    <form class="composer" id="composer" hidden autocomplete="off">
+      <div class="input-wrap">
+        <input id="reply" maxlength="400" spellcheck="true">
+        <button type="button" class="quick-btn" id="btn-quick" data-i18n-title="quickReplies" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
+        </button>
+      </div>
+      <button type="submit" class="send" id="send" data-i18n="translate"></button>
+    </form>
+    <ul class="menu" id="quick-menu" role="menu" hidden></ul>
+  </main>
+</div>
+
+<ul class="menu" id="context-menu" role="menu" hidden></ul>
+
+<dialog class="settings" id="settings" aria-labelledby="settings-title">
+  <form method="dialog" class="settings-inner" id="settings-form">
+    <header class="settings-head">
+      <h2 id="settings-title" data-i18n="settings"></h2>
+      <button class="icon-btn" value="cancel" type="submit" data-i18n-title="close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      </button>
+    </header>
+    <div class="settings-body">
+      <nav class="settings-nav" id="settings-nav"></nav>
+      <div class="settings-pages" id="settings-pages"></div>
+    </div>
+    <footer class="settings-foot">
+      <span class="foot-note" id="settings-note"></span>
+      <button type="button" class="btn ghost" id="settings-cancel" data-i18n="cancel"></button>
+      <button type="button" class="btn primary" id="settings-save" data-i18n="save"></button>
+    </footer>
+  </form>
+</dialog>
+
+<script src="i18n.js"></script>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
