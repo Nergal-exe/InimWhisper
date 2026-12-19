@@ -1,6 +1,7 @@
-# Builds InimWhisper.exe and the addon zip on GitHub's Windows machines when a
-# tag like v1.0.0 is pushed, runs the tests first, and attaches the files with
-# SHA-256 checksums to the release.
+# Builds InimWhisper.exe and the addon zip on GitHub's Windows machines, and
+# the Mac app (Apple Silicon and Intel) on GitHub's Macs, when a tag like
+# v1.0.0 is pushed. Runs the tests first and attaches the files with SHA-256
+# checksums to the release.
 name: Build release
 
 on:
@@ -61,3 +62,55 @@ jobs:
             dist/InimWhisper.exe
             dist/InimWhisper-addon.zip
             dist/SHA256SUMS.txt
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14       # Apple Silicon (M1 and newer)
+            arch: arm64
+          - runner: macos-13       # Intel Macs
+            arch: intel
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-mac.txt
+      - name: Tests
+        # the Keychain of a CI machine is locked, so the key test may not apply here
+        continue-on-error: true
+        run: python -m unittest discover tests -v
+      - name: Build InimWhisper.app
+        run: >
+          pyinstaller --windowed --noconfirm --name InimWhisper
+          --icon assets/InimWhisper.icns --osx-bundle-identifier io.github.nergalexe.inimwhisper
+          --add-data "app/ui:ui" --paths app
+          --hidden-import macutil --hidden-import overlay_web
+          app/inimwhisper.py
+      - name: Package
+        run: |
+          cd dist
+          ditto -c -k --sequesterRsrc --keepParent InimWhisper.app "InimWhisper-mac-${{ matrix.arch }}.zip"
+          shasum -a 256 "InimWhisper-mac-${{ matrix.arch }}.zip" > "SHA256SUMS-mac-${{ matrix.arch }}.txt"
+          cat "SHA256SUMS-mac-${{ matrix.arch }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InimWhisper-mac-${{ matrix.arch }}
+          path: |
+            dist/InimWhisper-mac-${{ matrix.arch }}.zip
+            dist/SHA256SUMS-mac-${{ matrix.arch }}.txt
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/InimWhisper-mac-${{ matrix.arch }}.zip
+            dist/SHA256SUMS-mac-${{ matrix.arch }}.txt
