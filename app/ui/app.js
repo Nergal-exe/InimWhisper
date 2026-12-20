@@ -180,6 +180,13 @@ function fmtDay(ts) {
 }
 const langName = (code) => S.languages[code] || S.languages[(code || "").split("-")[0]] || (code || "?").toUpperCase();
 const engineName = (id) => (S.engines.find((e) => e.id === id) || {}).name || id;
+// "Gemini · gemini-2.5-flash": the engine, and the model for AI engines
+function engineLabel(id) {
+  const en = S.engines.find((e) => e.id === id);
+  if (!en) return id;
+  const model = String((((S.cfg.engine_settings || {})[id] || {}).model) || (en.defaults || {}).model || "").trim();
+  return model ? `${en.name} · ${model}` : en.name;
+}
 
 function sortedConvs(section) {
   const q = S.search.trim().toLowerCase();
@@ -439,6 +446,7 @@ function messageNode(m, prev) {
   if (m.out) {
     const bubble = h("div", { class: "bubble" }, h("div", { class: "main", text: m.text }));
     if (m.tr) bubble.append(h("div", { class: "orig" }, h("span", { class: "lang", text: T("youWrote") }), m.tr));
+    if (m.tr && m.engine) bubble.append(h("div", { class: "via", text: T("via", engineLabel(m.engine)) }));
     node.append(bubble);
     const badges = messageBadges(m);
     if (badges) node.append(badges);
@@ -449,6 +457,7 @@ function messageNode(m, prev) {
   if (m.state === "done" && m.tr) {
     node.append(h("div", { class: "main", text: m.tr }));
     if (showOrig) node.append(h("div", { class: "orig" }, h("span", { class: "lang", text: (m.lang || "?").toUpperCase() }), m.text));
+    if (m.engine) node.append(h("div", { class: "via", text: T("via", engineLabel(m.engine)) }));
   } else {
     node.append(h("div", { class: "main", text: m.text }));
   }
@@ -463,7 +472,7 @@ function messageNode(m, prev) {
     h("button", { type: "button", text: "⟳", title: T("retranslateWith"), "aria-label": T("retranslateWith"),
       onclick: (e) => retranslateMenu(m, e) }),
     ...messageTools(m));
-  if (m.engine) tools.title = T("via", engineName(m.engine));
+  if (m.engine) tools.title = T("via", engineLabel(m.engine));
   const badges = messageBadges(m);
   if (badges) node.append(badges);
   node.append(tools);
@@ -794,6 +803,31 @@ function pageConnection(box) {
     box.append(h("div", { class: "actions" }, h("button", { type: "button", class: "btn ghost small",
       text: T("openScreenSettings"), onclick: () => S.api.open_screen_settings() })));
   }
+  const out = h("pre", { class: "check-out", hidden: true });
+  const run = h("button", { type: "button", class: "btn small", text: T("checkConnection"), onclick: async () => {
+    run.disabled = true;
+    out.hidden = false;
+    out.textContent = T("checking");
+    try {
+      const r = await S.api.check_connection();
+      out.textContent = checkSummary(r) + "\n\n" + JSON.stringify(r, null, 2);
+    } catch (e) {
+      out.textContent = String(e);
+    }
+    run.disabled = false;
+  } });
+  box.append(h("p", { class: "hint", text: T("checkConnectionHelp") }), h("div", { class: "actions" }, run), out);
+}
+
+function checkSummary(r) {
+  if (!r) return "";
+  if (!r.screen_access) return "✗ " + T("noperm");
+  if (!Array.isArray(r.wow_window)) return "✗ " + T("nowow");
+  if (r.capture_error) return "✗ " + T("checkNoPicture");
+  if (r.picture && r.picture.brightness < 2) return "✗ " + T("checkBlack");
+  if (!r.strip_found) return "✗ " + T("checkNoStrip");
+  if (!r.strip_read) return "✗ " + T("checkUnreadable");
+  return "✓ " + T("checkOk");
 }
 
 function pageEngines(box) {

@@ -145,6 +145,7 @@
     async focus_wow() { return false; }
     async choose_wow_folder() { return { ok: true, path: "/Applications/World of Warcraft" }; }
     async open_screen_settings() { return true; }
+    async check_connection() { return { app: "1.4.1", screen_access: true, wow_window: [0, 0, 2880, 1800], picture: { size: [1296, 810], brightness: 41.2 }, strip_found: true, strip_read: true }; }
     static tone(text) {
       if (/jaja|haha/i.test(text)) return { tone: "joking", tone_sure: true };
       if (/stp|please|por favor/i.test(text)) return { tone: "friendly", tone_sure: false };
