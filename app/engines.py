@@ -640,6 +640,8 @@ class Translator:
         self.call_times: list[float] = []
         self.resting: dict[str, tuple[float, str]] = {}  # engine -> (until, why)
         self.usage: dict[str, int] = {}
+        # told about every call to an engine: (engine_id, ok, ms, error); for statistics
+        self.on_call = None
         # short replies I send again and again (quick replies, "thanks!"):
         # their translations are kept on disk, so each costs one call ever
         self.phrase_path: str | None = None
@@ -680,7 +682,21 @@ class Translator:
             "resting": {k: {"seconds": int(u - now), "why": why}
                         for k, (u, why) in self.resting.items() if u > now},
             "usage": dict(self.usage),
+            "calls_last_minute": self.calls_last_minute(),
+            "calls_per_minute": MAX_CALLS_PER_MINUTE,
         }
+
+    def calls_last_minute(self):
+        now = time.time()
+        with self.lock:
+            return sum(1 for t in self.call_times if now - t < 60)
+
+    def _report(self, engine_id, ok, started, error=""):
+        if self.on_call:
+            try:
+                self.on_call(engine_id, ok, (time.time() - started) * 1000, error)
+            except Exception:
+                pass
 
     # ---- public -------------------------------------------------------
 
@@ -842,6 +858,7 @@ class Translator:
                 if engine.id == "mymemory" and not src:
                     src = guess
             self._take_call()
+            started = time.time()
             try:
                 lang, out = engine.translate(line, target, src, context)
                 if kept:
@@ -855,18 +872,23 @@ class Translator:
             except RateLimited as exc:
                 self.resting[engine.id] = (time.time() + self.REST_AFTER_LIMIT, str(exc))
                 errors.append(f"{engine.name}: {exc}")
+                self._report(engine.id, False, started, f"limit: {exc}")
                 continue
             except EngineError as exc:
                 self.resting[engine.id] = (time.time() + self.REST_AFTER_ERROR, str(exc)[:80])
                 errors.append(f"{engine.name}: {exc}")
+                self._report(engine.id, False, started, str(exc))
                 continue
             except Exception as exc:  # a bug or odd answer in one engine
                 self.resting[engine.id] = (time.time() + self.REST_AFTER_ERROR, "error")
                 errors.append(f"{engine.name}: {exc!r}"[:160])
+                self._report(engine.id, False, started, repr(exc))
                 continue
             if not out or not out.strip():
                 errors.append(f"{engine.name}: empty answer")
+                self._report(engine.id, False, started, "empty answer")
                 continue
+            self._report(engine.id, True, started)
             self.resting.pop(engine.id, None)
             self.usage[engine.id] = self.usage.get(engine.id, 0) + 1
             return lang, out.strip(), engine.id

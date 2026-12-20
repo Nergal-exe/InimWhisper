@@ -11,8 +11,10 @@ channel chat is never written to disk. Both stay on your PC.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -37,6 +39,8 @@ else:
 CONFIG_PATH = os.path.join(USER_DIR, "config.json")
 HISTORY_PATH = os.path.join(USER_DIR, "history.json")
 PHRASES_PATH = os.path.join(USER_DIR, "phrases.json")   # translations of short replies I reuse
+MARKS_PATH = os.path.join(USER_DIR, "marks.json")       # pinned and tagged messages
+STATS_PATH = os.path.join(USER_DIR, "stats.json")       # translation statistics
 
 DEFAULT_CONFIG = {
     "my_language": "auto",
@@ -69,7 +73,14 @@ DEFAULT_CONFIG = {
     "quick_replies": None,   # filled in on first start, in the interface language
     "glossary": None,        # game words kept as they are; None = the built-in list
     "offline_only": False,
-    "game_terms": True,      # keep class, race, spell, zone... names as they are   # translate only with engines running on this PC
+    "game_terms": True,      # keep class, race, spell, zone... names as they are
+    # optional features (Settings > Features)
+    "feature_pins": True,     # pin messages
+    "feature_tags": True,     # tag messages
+    "feature_tone": True,     # guess the tone of incoming messages
+    "feature_compare": True,  # compare engines on one message
+    "feature_stats": True,    # translation statistics
+    "custom_tags": [],        # my own tags: [{"name", "color"}]
     "contacts": {},   # conversation id -> {pinned, muted, nickname, note}
     "drafts": {},
     "window": {"width": 980, "height": 640},
@@ -130,6 +141,8 @@ CHOICES = {"theme": ("midnight", "daylight"), "sound": ("none", "chime", "ping",
            "ui_language": ("auto", "tr", "en")}
 URL_FIELDS = ("url",)
 MAX_TEXT = 500
+MAX_CUSTOM_TAGS = 10
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def _text(v, limit=MAX_TEXT):
@@ -194,6 +207,19 @@ def clean_value(key, value):
             return None
         return [t[:200] for t in value if isinstance(t, str) and t.strip()][:30] \
             if isinstance(value, list) else None
+    if key == "custom_tags":
+        if not isinstance(value, list):
+            return None
+        out, seen = [], set()
+        for t in value:
+            if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+                continue
+            name = " ".join(t["name"].split())[:24]
+            color = t.get("color") if isinstance(t.get("color"), str) and COLOR.match(t.get("color", "")) else "#9aa3b2"
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                out.append({"name": name, "color": color.lower()})
+        return out[:MAX_CUSTOM_TAGS]
     if key in CHOICES:
         return value if value in CHOICES[key] else None
     if isinstance(default, bool):
@@ -458,3 +484,133 @@ class History:
                 return []
             lines = [m for m in conv["messages"] if m["id"] < before_id][-n:]
             return [("me" if m["out"] else m["who"], m["text"]) for m in lines]
+
+
+# ---------------------------------------------------------------------------
+# Pinned and tagged messages
+# ---------------------------------------------------------------------------
+
+DEFAULT_TAGS = ("important", "friend", "guild", "trade", "dungeon", "raid", "quest", "pvp", "followup", "ignore")
+MAX_MARKS = 1000
+
+
+def mark_key(msg) -> str:
+    """A name for a message that stays the same across restarts."""
+    digest = hashlib.sha1((msg.get("text") or "").encode("utf-8")).hexdigest()[:10]
+    return f"{msg.get('conv', '')}|{float(msg.get('ts') or 0):.3f}|{digest}"
+
+
+def valid_tag(tag) -> bool:
+    return isinstance(tag, str) and (tag in DEFAULT_TAGS or (
+        tag.startswith("c:") and 2 < len(tag) <= 26 and "|" not in tag))
+
+
+class Marks:
+    """Pinned and tagged messages, kept in marks.json apart from the history:
+    clearing or deleting a conversation leaves them alone. Each keeps the
+    line, its translation, who wrote it and when."""
+
+    def __init__(self, path=MARKS_PATH):
+        self.path = path
+        self.lock = threading.RLock()
+        self.items: dict[str, dict] = {}
+        self._load()
+
+    def _load(self):
+        if not self.path or not os.path.exists(self.path):
+            return
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        for e in (data.get("marks") if isinstance(data, dict) else None) or []:
+            if isinstance(e, dict) and isinstance(e.get("id"), str):
+                e["tags"] = [t for t in e.get("tags") or [] if valid_tag(t)][:20]
+                e["pinned"] = float(e.get("pinned") or 0)
+                self.items[e["id"]] = e
+
+    def save(self):
+        if not self.path:
+            return
+        with self.lock:
+            data = json.dumps({"version": 1, "marks": list(self.items.values())}, ensure_ascii=False)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, self.path)
+
+    def get(self, msg):
+        with self.lock:
+            return self.items.get(mark_key(msg))
+
+    def _entry(self, msg, title):
+        key = mark_key(msg)
+        e = self.items.get(key)
+        if e is None:
+            e = self.items[key] = {"id": key, "pinned": 0.0, "tags": []}
+            if len(self.items) > MAX_MARKS:   # forget the oldest that isn't pinned
+                loose = [x for x in self.items.values() if not x["pinned"] and x is not e]
+                if loose:
+                    del self.items[min(loose, key=lambda x: x.get("ts") or 0)["id"]]
+        e.update({"conv": msg.get("conv", ""), "title": title or msg.get("conv", ""),
+                  "who": msg.get("who") or "", "cls": msg.get("cls") or "", "out": bool(msg.get("out")),
+                  "text": msg.get("text") or "", "tr": msg.get("tr"), "lang": msg.get("lang") or "",
+                  "engine": msg.get("engine") or "", "ts": msg.get("ts") or 0})
+        return e
+
+    def _tidy(self, e):
+        if not e["pinned"] and not e["tags"]:
+            self.items.pop(e["id"], None)
+            return None
+        return e
+
+    def set_pin(self, msg, title, on):
+        with self.lock:
+            e = self._entry(msg, title)
+            e["pinned"] = time.time() if on else 0.0
+            e = self._tidy(e)
+        self.save()
+        return e
+
+    def set_tags(self, msg, title, tags):
+        tags = list(dict.fromkeys(t for t in tags or [] if valid_tag(t)))[:20]
+        with self.lock:
+            e = self._entry(msg, title)
+            e["tags"] = tags
+            e = self._tidy(e)
+        self.save()
+        return e
+
+    def update_entry(self, mark_id, pinned=None, tags=None, remove=False):
+        """Change a saved entry whose message may be gone from the history."""
+        with self.lock:
+            e = self.items.get(mark_id)
+            if e is None:
+                return None
+            if remove:
+                self.items.pop(mark_id, None)
+                e = None
+            else:
+                if pinned is not None:
+                    e["pinned"] = time.time() if pinned else 0.0
+                if tags is not None:
+                    e["tags"] = list(dict.fromkeys(t for t in tags if valid_tag(t)))[:20]
+                e = self._tidy(e)
+        self.save()
+        return e
+
+    def refresh(self, msg):
+        """A marked message got a new translation: keep the copy up to date."""
+        with self.lock:
+            e = self.items.get(mark_key(msg))
+            if e is None:
+                return
+            e.update({"tr": msg.get("tr"), "lang": msg.get("lang") or "", "engine": msg.get("engine") or ""})
+        self.save()
+
+    def all(self):
+        with self.lock:
+            out = [dict(e) for e in self.items.values()]
+        out.sort(key=lambda e: (-(1 if e["pinned"] else 0), -(e.get("ts") or 0)))
+        return out

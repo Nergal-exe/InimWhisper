@@ -26,11 +26,13 @@ import bridge
 import engines
 import langdetect
 import overlay
+import stats
 import store
+import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -76,6 +78,12 @@ class Core:
         if not demo:
             self.translator.load_phrases(os.path.join(os.path.dirname(store.HISTORY_PATH), "phrases.json"))
         self.history = store.History(config)
+        folder = os.path.dirname(store.HISTORY_PATH)
+        # pinned and tagged messages, and statistics: kept apart from the history
+        self.marks = store.Marks(None if demo else os.path.join(folder, "marks.json"))
+        self.stats = stats.Stats(None if demo else os.path.join(folder, "stats.json"))
+        self.stats.enabled = bool(config.get("feature_stats", True))
+        self.translator.on_call = self.stats.engine_call
         self.events: queue.Queue = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="translate")
         self.status = "starting"
@@ -134,6 +142,7 @@ class Core:
         self.pool.shutdown(wait=False, cancel_futures=True)
         try:
             self.history.save()
+            self.stats.save()
         except Exception as exc:
             print("history could not be saved:", exc)
 
@@ -142,6 +151,7 @@ class Core:
             time.sleep(5)
             try:
                 self.history.save()
+                self.stats.save()
             except Exception as exc:
                 print("history could not be saved:", exc)
 
@@ -162,10 +172,31 @@ class Core:
     # ---- events to the UI ---------------------------------------------
 
     def emit(self, kind, **data):
-        self.events.put({"t": kind, **data})
         m = data.get("m")
+        if m:
+            data["m"] = self.view(m)
+        self.events.put({"t": kind, **data})
         if kind in ("msg", "upd") and m and m.get("conv") == self.overlay_conv:
             self.push_overlay()
+
+    def view(self, msg):
+        """A message as the page shows it: with its pin and tags."""
+        out = dict(msg)
+        if self.marks.items:
+            e = self.marks.get(msg)
+            if e:
+                out["pinned"] = bool(e["pinned"]) and self.config.get("feature_pins", True)
+                out["tags"] = e["tags"] if self.config.get("feature_tags", True) else []
+        if not self.config.get("feature_tone", True):
+            out.pop("tone", None)
+        return out
+
+    def set_tone(self, msg):
+        """A guess at how the message sounds. Only for what others write."""
+        if msg.get("out") or not self.config.get("feature_tone", True):
+            return
+        found, sure = tone.detect(msg.get("text") or "", msg.get("tr"))
+        self.history.update(msg, tone=found if found != "neutral" else "", tone_sure=sure)
 
     def set_status(self, status):
         self.status = status
@@ -213,6 +244,8 @@ class Core:
             if mine is not None and self.overlay and conv_id == self.overlay_conv:
                 self.overlay.set_state("sent")
         else:
+            self.stats.received()
+            self.set_tone(msg)
             conv = self.history.convs[conv_id]
             if conv_id != self.active_conv or not self.window_focused:
                 conv["unread"] += 1
@@ -255,12 +288,20 @@ class Core:
                                               allow_ai=allow_ai or bool(force_engine))
         except engines.EngineError as exc:
             self.history.update(msg, state="error", err=str(exc)[:240])
+            self.stats.translation(None, None, False)
+            self.stats.failure(exc)
         except Exception as exc:
             self.history.update(msg, state="error", err=f"unexpected error: {exc!r}"[:240])
+            self.stats.translation(None, None, False)
+            self.stats.failure(repr(exc))
         else:
             state = "done" if result.text else "same"
             self.history.update(msg, state=state, tr=result.text, lang=result.source,
                                 engine=result.engine, err="")
+            if result.text:
+                self.stats.translation(result.source, self.runtime["my_language"], True)
+                self.set_tone(msg)
+                self.marks.refresh(msg)
             if result.text and result.source not in ("?", ""):
                 conv = self.history.convs.get(msg["conv"])
                 if conv is not None:
@@ -294,7 +335,9 @@ class Core:
         try:
             out, engine_id = self.translator.outgoing(text, target)
         except engines.EngineError as exc:
+            self.stats.translation(mine, target, False, outgoing=True)
             return {"lang": target, "error": str(exc)[:240]}
+        self.stats.translation(mine, target, True, outgoing=True)
         back = None
         if self.config.get("back_translate", True):
             try:
@@ -330,6 +373,147 @@ class Core:
             focused = winutil.focus_wow()
         self.config.setdefault("drafts", {}).pop(conv_id, None)
         return {"ok": True, "text": out, "full": full, "copied": copied, "focused": focused}
+
+    # ---- comparing engines ----------------------------------------------
+
+    MAX_COMPARE = 5
+
+    def compare(self, msg_id, engine_ids):
+        """Translate one message with a few engines the user picked, side by
+        side. Only on request: each engine is one call (answers already in
+        the cache cost nothing)."""
+        msg = self.history.find(msg_id)
+        if not msg or msg.get("out"):
+            return {"ok": False, "error": "message"}
+        ids = [e for e in dict.fromkeys(engine_ids or []) if e in engines.ENGINES][: self.MAX_COMPARE]
+        if not ids:
+            return {"ok": False, "error": "engines"}
+        context = self.history.context(msg["conv"], msg["id"]) if self.config.get("ai_context", True) else None
+
+        def one(engine_id):
+            started = time.time()
+            calls = self.translator.usage.get(engine_id, 0)
+            try:
+                r = self.translator.incoming(msg["text"], context, engine_id)
+            except engines.EngineError as exc:
+                return {"engine": engine_id, "error": stats.clean_error(exc),
+                        "ms": int((time.time() - started) * 1000)}
+            except Exception as exc:
+                return {"engine": engine_id, "error": stats.clean_error(repr(exc)), "ms": 0}
+            cached = self.translator.usage.get(engine_id, 0) == calls
+            return {"engine": engine_id, "text": r.text or msg["text"], "same": r.text is None,
+                    "lang": r.source, "ms": int((time.time() - started) * 1000), "cached": cached}
+
+        results = list(self.pool.map(one, ids))
+        return {"ok": True, "id": msg["id"], "text": msg["text"], "results": results}
+
+    def choose_translation(self, msg_id, text, engine_id):
+        """Keep the translation the user liked best for this message."""
+        msg = self.history.find(msg_id)
+        text = (text or "").strip()[:1000]
+        if not msg or not text or engine_id not in engines.ENGINES:
+            return False
+        self.history.update(msg, tr=text, engine=engine_id, state="done", err="")
+        self.stats.chosen(engine_id)
+        self.marks.refresh(msg)
+        self.set_tone(msg)
+        self.emit("upd", m=msg, conv=self._conv_summary(msg["conv"]))
+        return True
+
+    # ---- pins and tags ----------------------------------------------------
+
+    def _conv_title(self, conv_id):
+        conv = self.history.convs.get(conv_id) or {}
+        nick = self.contact(conv_id).get("nickname")
+        return nick or conv.get("title") or conv_id
+
+    def pin_message(self, msg_id, on):
+        msg = self.history.find(msg_id)
+        if not msg or not self.config.get("feature_pins", True):
+            return False
+        self.marks.set_pin(msg, self._conv_title(msg["conv"]), bool(on))
+        self.emit("upd", m=msg, conv=self._conv_summary(msg["conv"]))
+        self.emit("marks")
+        return True
+
+    def tag_message(self, msg_id, tags):
+        msg = self.history.find(msg_id)
+        if not msg or not self.config.get("feature_tags", True) or not isinstance(tags, list):
+            return False
+        self.marks.set_tags(msg, self._conv_title(msg["conv"]), tags)
+        self.emit("upd", m=msg, conv=self._conv_summary(msg["conv"]))
+        self.emit("marks")
+        return True
+
+    def saved(self):
+        """Pinned and tagged messages, the features that are off left out."""
+        pins = self.config.get("feature_pins", True)
+        tags = self.config.get("feature_tags", True)
+        out = []
+        for e in self.marks.all():
+            if not tags:
+                e["tags"] = []
+            if not pins:
+                e["pinned"] = 0.0
+            if e["pinned"] or e["tags"]:
+                e["live"] = self._find_marked(e)
+                out.append(e)
+        return out
+
+    def _find_marked(self, e):
+        """Id of the marked message if it is still in the history."""
+        conv = self.history.convs.get(e.get("conv"))
+        if not conv:
+            return None
+        for m in conv["messages"]:
+            if abs((m.get("ts") or 0) - (e.get("ts") or 0)) < 0.002 and m.get("text") == e.get("text"):
+                return m["id"]
+        return None
+
+    def update_saved(self, mark_id, pinned=None, tags=None, remove=False):
+        if mark_id not in self.marks.items:
+            return False
+        self.marks.update_entry(mark_id, pinned=pinned, tags=tags, remove=remove)
+        live = conv = None
+        # update the message on screen if it is still there
+        for c in self.history.convs.values():
+            for m in c["messages"]:
+                if store.mark_key(m) == mark_id:
+                    live, conv = m, c["id"]
+                    break
+            if live:
+                break
+        if live:
+            self.emit("upd", m=live, conv=self._conv_summary(conv))
+        self.emit("marks")
+        return True
+
+    # ---- statistics -------------------------------------------------------
+
+    def stats_view(self, period="day"):
+        out = self.stats.summary(period if period in ("day", "week", "month", "all") else "day")
+        t = self.translator.status()
+        names = {e["id"]: e["name"] for e in engines.describe_engines()}
+        for e in out["engines"]:
+            e["name"] = names.get(e["id"], e["id"])
+            e["resting"] = e["id"] in t["resting"]
+        pending = 0
+        with self.history.lock:
+            for c in self.history.convs.values():
+                pending += sum(1 for m in c["messages"][-60:] if m.get("state") == "pending")
+        out.update({
+            "conversations": sum(1 for c in self.history.convs.values()
+                                 if c["last"] > time.time() - 3600),
+            "pending": pending,
+            "status": self.status,
+            "chain": [names.get(i, i) for i in t["chain"]],
+            "resting": [{"name": names.get(k, k), "seconds": v["seconds"], "why": stats.clean_error(v["why"])}
+                        for k, v in t["resting"].items()],
+            "calls_last_minute": t["calls_last_minute"],
+            "calls_per_minute": t["calls_per_minute"],
+            "enabled": self.stats.enabled,
+        })
+        return out
 
     # ---- the addon window ----------------------------------------------
 
@@ -514,7 +698,8 @@ class Api:
         return out
 
     def messages(self, conv_id):
-        return self._core.history.messages(conv_id)
+        core = self._core
+        return [core.view(m) for m in core.history.messages(conv_id)]
 
     def search(self, query):
         return self._core.history.search(str(query or "")[:80])
@@ -554,7 +739,7 @@ class Api:
         if not msg:
             return False
         core.history.update(msg, state="pending", err="")
-        core.emit("upd", m=dict(msg), conv=core._conv_summary(msg["conv"]))
+        core.emit("upd", m=msg, conv=core._conv_summary(msg["conv"]))
         core.pool.submit(core._translate, msg, engine_id or None)
         return True
 
@@ -580,6 +765,50 @@ class Api:
         return {"ok": True, "sample": sample, "text": out, "lang": lang,
                 "ms": int((time.time() - start) * 1000)}
 
+    # pins, tags, comparing, statistics -------------------------------------
+
+    def pin_message(self, msg_id, on):
+        return self._core.pin_message(int(msg_id), bool(on))
+
+    def tag_message(self, msg_id, tags):
+        return self._core.tag_message(int(msg_id), tags)
+
+    def saved(self):
+        return self._core.saved()
+
+    def update_saved(self, mark_id, change):
+        if not isinstance(mark_id, str) or not isinstance(change, dict):
+            return False
+        return self._core.update_saved(mark_id, pinned=change.get("pinned"),
+                                       tags=change.get("tags") if isinstance(change.get("tags"), list) else None,
+                                       remove=bool(change.get("remove")))
+
+    def compare(self, msg_id, engine_ids):
+        if not self._core.config.get("feature_compare", True) or not isinstance(engine_ids, list):
+            return {"ok": False, "error": "off"}
+        return self._core.compare(int(msg_id), engine_ids)
+
+    def choose_translation(self, msg_id, text, engine_id):
+        return self._core.choose_translation(int(msg_id), str(text or ""), str(engine_id or ""))
+
+    def make_default_engine(self, engine_id):
+        """Move an engine to the top of the list (Settings > Engines order)."""
+        core = self._core
+        if engine_id not in engines.ENGINES:
+            return False
+        chain = [e for e in (core.config.get("engines") or list(engines.DEFAULT_CHAIN)) if e != engine_id]
+        core.config["engines"] = [engine_id] + chain
+        store.save_config(core.config)
+        core.translator.resting.pop(engine_id, None)
+        return True
+
+    def stats(self, period="day"):
+        return self._core.stats_view(str(period or "day"))
+
+    def reset_stats(self):
+        self._core.stats.reset()
+        return self._core.stats_view("day")
+
     def save_settings(self, new_config):
         core = self._core
         allowed = set(store.DEFAULT_CONFIG) - {"contacts", "drafts", "window"}
@@ -596,6 +825,7 @@ class Api:
         store.save_config(core.config)
         core.resolve_language()
         core.translator.resting.clear()
+        core.stats.enabled = bool(core.config.get("feature_stats", True))
         if core.overlay:
             core.overlay.set_enabled(core.config.get("overlay", True))
             core.overlay.sound = bool(core.config.get("overlay_sound", True))
@@ -758,6 +988,18 @@ def take_shots(window, folder):
     grab("app-engines.png")
     window.evaluate_js("openSettings('general');")
     grab("app-settings.png")
+    window.evaluate_js("openSettings('features');")
+    grab("app-features.png")
+    window.evaluate_js("$('settings').close(); S.section='whispers'; renderAll();"
+                       " const w=sortedConvs('whispers').find(c=>c.title==='Pedro'); if (w) openConv(w.id);")
+    time.sleep(0.6)
+    window.evaluate_js("(async()=>{const l=S.msgs.get(S.active)||[]; const m=l.find(x=>!x.out);"
+                       " if(m){await S.api.pin_message(m.id,true); await S.api.tag_message(m.id,['dungeon','important']);}})()")
+    grab("app-tags.png")
+    window.evaluate_js("openSaved();")
+    grab("app-saved.png")
+    window.evaluate_js("closePanel(); openStats();")
+    grab("app-stats.png")
 
 
 def overlay_demo():
