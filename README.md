@@ -696,6 +696,10 @@ code, but it hasn't been tried on many Macs yet. Please report what you see.
    game running from that folder, whatever its app is called. Only the path is
    kept; no file in the folder is read. The same page opens the Screen
    Recording settings, and says when that permission is missing.
+8. Still no connection? With WoW open and the strip showing (`/iw move`),
+   press **Check the connection** on that page. It saves only the bottom-left
+   corner of the WoW window as `Documents/InimWhisper/connection-check.png`,
+   with a short report next to it, and says what went wrong.
 
 What is different on a Mac:
 

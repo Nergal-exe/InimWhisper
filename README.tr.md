@@ -626,6 +626,10 @@ derliyor, ama henüz pek çok Mac'te denenmedi. Gördüklerini bildir.
    uygulamasının adı ne olursa olsun tanır. Yalnızca yol saklanır; klasördeki
    hiçbir dosya okunmaz. Aynı sayfa Ekran Kaydı ayarlarını da açar ve izin
    eksikse bunu söyler.
+8. Hâlâ bağlanmıyorsa WoW açıkken ve şerit görünürken (`/iw move`) aynı
+   sayfadaki **Bağlantıyı sına** düğmesine bas. WoW penceresinin yalnızca sol
+   alt köşesi `Belgeler/InimWhisper/connection-check.png` olarak, yanında kısa
+   bir raporla kaydedilir ve sorunun ne olduğu yazılır.
 
 Mac'te farklı olanlar:
 
