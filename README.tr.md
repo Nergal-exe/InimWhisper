@@ -110,7 +110,8 @@ tutarak taşı, sağ alt köşesinden boyutlandır.
 ### Konuşmalar ve sekmeler
 
 - **Üç sekme**: **Fısıltılar** (kişi başına bir konuşma, Battle.net
-  fısıltıları dahil), **Grup** (parti, baskın, zindan, lonca, subay; girdiğin
+  fısıltıları dahil; Battle.net arkadaşın karakteriyle yazınca mesaj onun
+  Battle.net sohbetine düşer, Ayarlar → Sohbet'ten kapatılabilir), **Grup** (parti, baskın, zindan, lonca, subay; girdiğin
   her grup "Grup · 19.12 23:24" gibi ayrı bir konuşma olur, eski gruplar
   karışmaz; eskisinin sonunda "Bu gruptan 23:40'de ayrıldın" yazar) ve
   **Kanallar** (Genel, Ticaret, LookingForGroup, söyle/bağır ve ilan özeti).
@@ -226,7 +227,7 @@ Listede bir kişiye (ya da grup sohbetinde yazan birine) sağ tıkla:
 | Not ekle / Notu düzenle | Sohbetin sağ üstünde görünen kısa not ("lonca arkadaşı, şifacı") |
 | İsmi kopyala | İsmi seçili gösterir; Ctrl+C'ye bas (addon'lar panoya yazamaz) |
 | Fısılda | Grup ya da kanalda yazan kişiyle fısıltı açar |
-| Gruba davet et | Gördüğün herkesi davet eder: fısıldaştığın biri, grup üyesi, Ticaret ya da Genel kanalda yazan biri. Oyun daveti addon'lara açmıyorsa o isim için oyunun kendi oyuncu menüsünü açar; oradaki "Davet et"e tıkla. Battle.net arkadaşında şu an oynadığı karakteri Arkadaş listesi gibi Battle.net üzerinden davet eder; başka bir grubun lideriyse katılma isteği gönderir |
+| Gruba davet et | Bir kişiye sağ tıklamak (listede ya da grup veya kanaldaki mesajında) oyunun kendi oyuncu menüsünü açar; sohbette bir isme sağ tıklayınca çıkan menünün aynısı, InimWhisper seçenekleri en altta. Oradaki "Davet et"i oyun kendisi çalıştırdığı için herkes davet edilebilir: fısıldaştığın biri, grup üyesi, Ticaret ya da Genel kanalda yazan biri. Battle.net arkadaşında şu an oynadığı karakteri Arkadaş listesi gibi Battle.net üzerinden davet eder; başka bir grubun lideriyse katılma isteği gönderir |
 | Engelle / Engeli kaldır | Kişiyi her yerde gizler: bu pencere, program ve normal sohbet pencerelerin |
 | Konuşmayı sil | Konuşmayı ve geçmişini siler |
 

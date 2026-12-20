@@ -139,7 +139,9 @@ bottom-right corner.
 ### Conversations and tabs
 
 - **Three tabs**: **Whispers** (one conversation per person, Battle.net
-  whispers included), **Group** (party, raid, instance, guild, officer; every
+  whispers included; when a Battle.net friend writes from their character,
+  it goes into their Battle.net conversation, which can be turned off in
+  Settings → Chat), **Group** (party, raid, instance, guild, officer; every
   group you join gets a conversation of its own, such as "Party · 19.12
   23:24", so earlier groups stay apart; the old one ends with "You left this
   group at 23:40") and
@@ -257,7 +259,7 @@ Right-click a person in the list (or a sender in a group chat) for:
 | Add note / Edit note | A short note ("guild mate, healer") shown at the top right of the chat |
 | Copy name | Shows the name selected; press Ctrl+C (add-ons can't write to the clipboard) |
 | Whisper | Opens a whisper with a group or channel sender |
-| Invite to group | Invites anyone you can see: a whisper, a party member, someone in Trade or General. Where the game keeps invites to itself, it opens the game's own player menu for that name; click "Invite" there. For a Battle.net friend it invites the character they play now through Battle.net, like the Friends list; if they lead another group it asks to join instead |
+| Invite to group | A right-click on a person (in the list, or on their message in a group or channel) opens the game's own player menu, the one a right-click on a name in chat opens, with InimWhisper's items added at the bottom. Its "Invite" is run by the game itself, so it works for anyone: a whisper, a party member, someone in Trade or General. For a Battle.net friend it invites the character they play now through Battle.net, like the Friends list; if they lead another group it asks to join instead |
 | Block / Unblock | Hides the player everywhere: this window, the app and your chat frames |
 | Delete | Deletes the conversation and its history |
 
