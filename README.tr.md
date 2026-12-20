@@ -401,6 +401,7 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 | Sayfa | Neler ayarlanır |
 |---|---|
 | Genel | Dilin (ya da otomatik), arayüz dili (Türkçe/English), hangi sohbetlerin çevrileceği, asıl metinler, yapay zekâ bağlamı, yoğun kanallarda yapay zekâ |
+| Bağlantı | Bağlantı durumu; program WoW penceresini kendi bulamazsa WoW klasörü; Mac'te Ekran Kaydı ayarlarına kısayol |
 | Çeviri motorları | Motorlar açık/kapalı ve sırası, anahtarlar ve modeller, her biri için **Dene** düğmesi, **sadece çevrimdışı**, **oyun adlarını çevirme** ve ek terimlerin |
 | Yanıtlar | Sık kullanılan diller, başa sohbet komutu, geri çeviri, kopyaladıktan sonra WoW'a geçme (varsayılan kapalı), çeviri kutusu ve sesi, hazır yanıtlar |
 | Bildirimler | Sesler, grup sohbeti sesleri, görev çubuğunda yanıp sönme |
@@ -619,6 +620,12 @@ derliyor, ama henüz pek çok Mac'te denenmedi. Gördüklerini bildir.
    görünemez.
 6. Yanıtlarda Windows'taki Ctrl+V yerine oyunda **Cmd+V**'ye bas. Addon ve
    program Mac'te Cmd+V yazar.
+7. Program sürekli **WoW aranıyor** ya da **WoW penceresi bulunamadı** diyorsa
+   **Ayarlar → Bağlantı**'yı aç ve WoW'un kurulu olduğu klasörü seç (ör.
+   `/Applications/World of Warcraft`). Program o klasörden çalışan oyunu,
+   uygulamasının adı ne olursa olsun tanır. Yalnızca yol saklanır; klasördeki
+   hiçbir dosya okunmaz. Aynı sayfa Ekran Kaydı ayarlarını da açar ve izin
+   eksikse bunu söyler.
 
 Mac'te farklı olanlar:
 

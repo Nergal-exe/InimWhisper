@@ -428,6 +428,7 @@ it with 🔍, and the matching messages are outlined when you open it.
 | Page | What you set there |
 |---|---|
 | General | Your language (or automatic), interface language (Türkçe/English), which chat types are translated, originals and untranslated lines, AI context, AI engines for busy channels |
+| Connection | Connection status; the WoW folder, if the app can't find the WoW window by itself; on a Mac, a shortcut to the Screen Recording settings |
 | Translation engines | Engines on/off and their order, keys and models, a **Test** button each, **offline only**, **keep game names** and your extra words |
 | Replies | Favourite languages, chat command in front, back-translation, switching to WoW after copying (off by default), the translation box and its sound, quick replies |
 | Alerts | Sounds, sounds for group chat, flashing taskbar button |
@@ -689,6 +690,12 @@ code, but it hasn't been tried on many Macs yet. Please report what you see.
    translation box can't appear over a full-screen app on its own Space.
 6. Replies: press **Cmd+V** in the game where Windows users press Ctrl+V. The
    addon and the app say Cmd+V on a Mac.
+7. If the app keeps saying **Looking for WoW** or **No WoW window found**, open
+   **Settings → Connection** and pick the folder WoW is installed in (for
+   example `/Applications/World of Warcraft`). The app then recognises the
+   game running from that folder, whatever its app is called. Only the path is
+   kept; no file in the folder is read. The same page opens the Screen
+   Recording settings, and says when that permission is missing.
 
 What is different on a Mac:
 
