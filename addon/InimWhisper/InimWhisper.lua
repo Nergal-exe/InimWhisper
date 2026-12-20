@@ -13,7 +13,7 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.3.0"
+local VERSION = "1.3.1"
 local BLOCK_PIXELS = 3     -- size of one block on screen, in real pixels
 local HOLD_SECONDS = 0.15  -- how long each line stays on screen
 local HELLO_SECONDS = 20   -- re-announce ourselves when chat is quiet
