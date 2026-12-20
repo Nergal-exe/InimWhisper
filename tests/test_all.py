@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -1395,6 +1396,41 @@ class MacTests(unittest.TestCase):
         h.convs["g:party"] = {"id": "g:party", "messages": []}
         self.assertIs(h.find_conv("g:party:1734600000", loose=True), h.convs["g:party"])
         self.assertIsNone(h.find_conv("g:party:1734600000"))
+
+    def test_page_check_never_waits_for_the_main_thread_on_a_mac(self):
+        import types
+        import inimwhisper
+        class View:
+            def URL(self):
+                return "file:///Applications/InimWhisper.app/Contents/Resources/ui/index.html"
+        def stuck(uid):
+            raise AssertionError("would wait for the main thread forever")
+        gui = types.SimpleNamespace(get_current_url=stuck,
+                                    BrowserView=types.SimpleNamespace(instances={"m": types.SimpleNamespace(webview=View())}))
+        win = types.SimpleNamespace(gui=gui, uid="m")
+        with mock.patch.object(inimwhisper.sys, "platform", "darwin"):
+            self.assertTrue(inimwhisper.Api._page_url(win).endswith("ui/index.html"))
+        self.assertIn("would wait", str(self._raises(lambda: inimwhisper.Api._page_url(win))))
+        # and the overlay window is not created off every screen
+        import overlay_web
+        made = {}
+        fake = types.SimpleNamespace(create_window=lambda *a, **k: made.update(k) or types.SimpleNamespace(
+            events=types.SimpleNamespace(loaded=types.SimpleNamespace(__iadd__=lambda self, f: self))))
+        box = overlay_web.WebOverlay("tr", area=lambda: None, in_front=lambda: False, sound=False)
+        try:
+            box.create_window(fake)
+        except Exception:
+            pass
+        self.assertNotIn("x", made)
+        self.assertTrue(made.get("hidden"))
+
+    @staticmethod
+    def _raises(fn):
+        try:
+            fn()
+        except Exception as exc:
+            return exc
+        return None
 
 
 class OverlayFlowTests(unittest.TestCase):
