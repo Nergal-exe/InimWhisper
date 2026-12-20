@@ -117,7 +117,7 @@ local TEXT = {
     gParty = "Party", gRaid = "Raid", gInstance = "Instance", gGuild = "Guild", gOfficer = "Officer",
     cNearby = "Nearby (say, yell)",
     usesIW = "uses InimWhisper",
-    copyText = "Copy message", copyName = "Copy name", whisper = "Whisper", invite = "Invite to group", invited = "Invited %s to the group", requested = "Asked to join %s's group", inviteMenu = "Click \"Invite\" in the game's menu", leftGroup = "You left this group at %s",
+    copyText = "Copy message", copyName = "Copy name", whisper = "Whisper", invite = "Invite to group", invited = "Invited %s to the group", requested = "Asked to join %s's group", inviteMenu = "Click \"Invite\" in the game's menu", leftGroup = "You left this group at %s", waitingLong = "No translation yet. Is the InimWhisper app running? It shows \"Translation ready\" when you can press Ctrl+V.", groupOver = "This group is over: messages here reach no one. Write in the newest group conversation.",
     copyHint = "Ctrl+C copies · Esc closes",
     trashTip = "Delete this conversation and its history (here and in the app)",
     trashAgain = "Click again to delete",
@@ -135,6 +135,7 @@ local TEXT = {
     sQuietCombat = "Stay quiet in combat (show what came afterwards)",
     sQuietInstance = "Stay quiet in dungeons and raids",
     sOpenOnWhisper = "Open whispers here (Friends list, names in chat, R, /w)",
+    sMergeBNet = "A Battle.net friend's character whispers go into their Battle.net conversation",
     search = "Search names and messages · Enter: new chat",
     market = "Market board", marketSell = "Selling", marketBuy = "Buying",
     marketHelp = "WTS / WTB lines from your channels in the last hour, by item",
@@ -200,7 +201,7 @@ local TEXT = {
     gParty = "Grup", gRaid = "Baskın", gInstance = "Zindan grubu", gGuild = "Lonca", gOfficer = "Subay",
     cNearby = "Yakındakiler (söyle, bağır)",
     usesIW = "InimWhisper kullanıyor",
-    copyText = "Mesajı kopyala", copyName = "İsmi kopyala", whisper = "Fısılda", invite = "Gruba davet et", invited = "%s gruba davet edildi", requested = "%s grubuna katılma isteği gönderildi", inviteMenu = "Oyunun menüsünde \"Davet et\"e tıkla", leftGroup = "Bu gruptan %s'de ayrıldın",
+    copyText = "Mesajı kopyala", copyName = "İsmi kopyala", whisper = "Fısılda", invite = "Gruba davet et", invited = "%s gruba davet edildi", requested = "%s grubuna katılma isteği gönderildi", inviteMenu = "Oyunun menüsünde \"Davet et\"e tıkla", leftGroup = "Bu gruptan %s'de ayrıldın", waitingLong = "Çeviri henüz gelmedi. InimWhisper programı açık mı? Ctrl+V'ye basabileceğin an program \"Çeviri hazır\" der.", groupOver = "Bu grup bitti, buraya yazılanlar kimseye gitmez. En yeni grup sohbetine yaz.",
     copyHint = "Ctrl+C kopyalar · Esc kapatır",
     trashTip = "Bu konuşmayı ve geçmişini sil (burada ve programda)",
     trashAgain = "Silmek için tekrar tıkla",
@@ -218,6 +219,7 @@ local TEXT = {
     sQuietCombat = "Dövüşte sessiz kal (sonra gelenleri göster)",
     sQuietInstance = "Zindan ve baskında sessiz kal",
     sOpenOnWhisper = "Fısıldarken bu pencere açılsın (arkadaş listesi, isimler, R, /w)",
+    sMergeBNet = "Battle.net arkadaşının karakteriyle yazışma, Battle.net sohbetinde dursun",
     search = "İsim veya mesaj ara · Enter: yeni sohbet",
     market = "İlan özeti", marketSell = "Satan", marketBuy = "Arayan",
     marketHelp = "Kanallarındaki son bir saatin WTS / WTB ilanları, eşyaya göre",
@@ -692,6 +694,51 @@ function W.FindBNetID(name)
   return nil
 end
 
+-- The Battle.net friend who plays this character right now, if any.
+function W.BNetFriendPlaying(guid, name)
+  if not (cdb and cdb.mergeBNet ~= false) then return nil end
+  if not (BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo) then return nil end
+  if IW.IsSecret(guid) or IW.IsSecret(name) then return nil end
+  local short = type(name) == "string" and IW.ShortName(name) or nil
+  local ok, count = pcall(BNGetNumFriends)
+  for i = 1, (ok and type(count) == "number") and count or 0 do
+    local okInfo, info = pcall(C_BattleNet.GetFriendAccountInfo, i)
+    local g = okInfo and type(info) == "table" and type(info.gameAccountInfo) == "table" and info.gameAccountInfo
+    if g and g.isOnline ~= false and g.clientProgram == (BNET_CLIENT_WOW or "WoW") then
+      if (type(guid) == "string" and guid ~= "" and g.playerGuid == guid)
+          or (short and g.characterName == short and (not guid or guid == "" or not g.playerGuid)) then
+        return info.bnetAccountID
+      end
+    end
+  end
+  return nil
+end
+
+-- One conversation per person: what I wrote with their character goes into
+-- their Battle.net conversation.
+local function MergeInto(conv, oldKey)
+  local old = cdb.convs[oldKey]
+  if not old or old == conv or old.bnet or old.kind then return end
+  for _, m in ipairs(old.msgs or {}) do conv.msgs[#conv.msgs + 1] = m end
+  table.sort(conv.msgs, function(a, b) return (a.t or 0) < (b.t or 0) end)
+  conv.unread = (conv.unread or 0) + (old.unread or 0)
+  conv.last = math.max(conv.last or 0, old.last or 0)
+  conv.order = math.max(conv.order or 0, old.order or 0)
+  if old.pin then conv.pin = true end
+  if old.note and not conv.note then conv.note = old.note end
+  cdb.convs[oldKey] = nil
+  if current == oldKey then current = conv.key end
+end
+
+local function FriendConversation(id, charName)
+  local name = IW.BattleNetName(id)
+  bnIDs[name] = id
+  local conv = W.Conversation(name, true)
+  if charName then MergeInto(conv, "w:" .. IW.ShortName(charName)) end
+  return conv
+end
+W.FriendConversation = FriendConversation
+
 -- CHAT_MSG_(BN_)WHISPER(_INFORM)
 function W.OnWhisper(event, text, sender, _, _, _, _, _, _, _, _, _, guid, presenceID)
   if not cdb or type(text) ~= "string" or IW.IsSecret(text) or IW.IsSecret(sender) then return end
@@ -706,7 +753,17 @@ function W.OnWhisper(event, text, sender, _, _, _, _, _, _, _, _, _, guid, prese
   else
     if type(sender) ~= "string" or sender == "" then return end
     if not outgoing and IsBlocked(sender) then return end
-    conv = W.Conversation(IW.ShortName(sender), false, sender)
+    local friend = W.BNetFriendPlaying(guid, sender)
+    if friend then
+      conv = FriendConversation(friend, sender)
+      bnet = true
+    else
+      conv = W.Conversation(IW.ShortName(sender), false, sender)
+    end
+  end
+  if conv.bnet then
+    -- nothing more to learn about a Battle.net friend here
+  else
     if type(guid) == "string" and guid ~= "" and not IW.IsSecret(guid) then conv.guid = guid end
     local cls = IW.ClassOf(guid)
     if cls ~= "" then conv.cls = cls end
@@ -744,6 +801,17 @@ local function InGroup()
   local ok, yes = pcall(IsInGroup)
   if not ok then return nil end
   return yes and true or false
+end
+
+-- A group conversation whose group is over (I left it, or I'm in another
+-- one now): a message to it would go nowhere, or to the wrong people.
+function W.GroupOver(conv)
+  if not conv or conv.kind ~= "g" or not SESSION_CHATS[conv.chat or ""] then return false end
+  if conv.left then return true end
+  local stamp = tonumber((conv.key or ""):match("^g:%a+:(%d+)$"))
+  if stamp and cdb.groupSession and stamp ~= cdb.groupSession then return true end
+  if InGroup() == false then return true end
+  return false
 end
 
 -- Called on login and whenever the group changes: joining starts a new
@@ -951,6 +1019,7 @@ function W.Request(text)
   local conv = W.Current()
   text = Trim(text)
   if not conv or text == "" then return nil end
+  if W.GroupOver(conv) then Status(L("groupOver"), "warn"); return nil end
   W.RememberLinks(text)
   text = IW.CleanText(text)
   requestSeq = requestSeq % 999 + 1
@@ -958,6 +1027,16 @@ function W.Request(text)
   IW.Enqueue(table.concat({ "T", tostring(requestSeq), IW.Field(conv.key, 60),
     conv.lang or "auto", IW.Field(text, 255) }, "\t"), true)
   Status(L("waiting"), "wait")
+  -- The addon can't see the app: only what I paste comes back. If nothing
+  -- has come back for a while, the app may not be running.
+  local id = requestSeq
+  if C_Timer and C_Timer.After then
+    C_Timer.After(20, function()
+      if pending and pending.id == id and W.status and W.status.kind == "wait" then
+        Status(L("waitingLong"), "warn")
+      end
+    end)
+  end
   return requestSeq
 end
 
@@ -1021,6 +1100,7 @@ function W.SendText(text)
   local conv = W.Current()
   text = Trim(W.Relink(text))
   if not conv or text == "" then return false end
+  if W.GroupOver(conv) then Status(L("groupOver"), "warn"); return false end
   local pieces = W.Split(text, 255)
   local ok, err
   if Lockdown() then
@@ -1728,6 +1808,48 @@ end
 W.InviteBNet = InviteBNet
 W.Invite = Invite
 
+-- The game's own player menu (the one a right-click on a name in chat
+-- opens) with my items added under it. Its "Invite", "Whisper" and so on
+-- are run by the game itself, which an addon's own button can't always do.
+local gameMenuHooked = false
+local function AddMyItems(_, root, ctx)
+  if type(ctx) ~= "table" or type(ctx.inimWhisper) ~= "table" or not root or not root.CreateButton then return end
+  if root.CreateDivider then pcall(root.CreateDivider, root) end
+  if root.CreateTitle then pcall(root.CreateTitle, root, "InimWhisper") end
+  for _, item in ipairs(ctx.inimWhisper) do
+    pcall(root.CreateButton, root, item[1], function() item[2]() end)
+  end
+end
+
+local function GameMenu(which, ctx, items)
+  local game = _G.Menu   -- the game's menu system ("Menu" in here is my own menu)
+  if not (UnitPopup_OpenMenu and type(game) == "table" and game.ModifyMenu) then return false end
+  if not gameMenuHooked then
+    local a = pcall(game.ModifyMenu, "MENU_UNIT_FRIEND", AddMyItems)
+    local b = pcall(game.ModifyMenu, "MENU_UNIT_BN_FRIEND", AddMyItems)
+    if not (a and b) then return false end
+    gameMenuHooked = true
+  end
+  ctx.inimWhisper = items
+  return pcall(UnitPopup_OpenMenu, which, ctx)
+end
+
+-- The game's menu for a Battle.net friend or a character.
+local function PlayerMenu(conv, items, name, guid)
+  if conv and conv.bnet then
+    local id = bnIDs[conv.name] or W.FindBNetID(conv.name)
+    if not (id and C_BattleNet and C_BattleNet.GetAccountInfoByID) then return false end
+    local ok, info = pcall(C_BattleNet.GetAccountInfoByID, id)
+    if not ok or type(info) ~= "table" then return false end
+    local g = type(info.gameAccountInfo) == "table" and info.gameAccountInfo or {}
+    return GameMenu("BN_FRIEND", { name = info.accountName, bnetIDAccount = id, battleTag = info.battleTag,
+      guid = g.playerGuid, chatType = "BN_WHISPER" }, items)
+  end
+  if type(name) ~= "string" or name == "" or IW.IsSecret(name) then return false end
+  return GameMenu("FRIEND", { name = name, chatTarget = name, guid = guid, chatType = "WHISPER" }, items)
+end
+W.PlayerMenu = PlayerMenu
+
 local function ConvMenu(anchor, conv)
   if not conv then return end
   local items = {
@@ -1745,16 +1867,23 @@ local function ConvMenu(anchor, conv)
     if conv.bnet then
       local char = BNetCharacter(conv)
       if char then
-        items[#items + 1] = { L("invite") .. " (" .. Plain(char) .. ")", function() InviteBNet(conv) end }
+        items[#items + 1] = { L("invite") .. " (" .. Plain(char) .. ")", function() InviteBNet(conv) end, invite = true }
       end
     else
-      items[#items + 1] = { L("invite"), function() Invite(conv.target or conv.name, conv.guid) end }
+      items[#items + 1] = { L("invite"), function() Invite(conv.target or conv.name, conv.guid) end, invite = true }
       local who = conv.target or conv.name
       items[#items + 1] = { IsBlocked(who) and L("unblock") or L("block"),
         function() W.SetBlocked(who, not IsBlocked(who)) end }
     end
   end
   items[#items + 1] = { L("delete"), function() W.Delete(conv.key) end }
+  if not conv.kind then
+    local mine = {}
+    for _, item in ipairs(items) do
+      if not item.invite then mine[#mine + 1] = item end
+    end
+    if PlayerMenu(conv, mine, conv.target or conv.name, conv.guid) then return end
+  end
   Menu(anchor, items)
 end
 
@@ -1825,11 +1954,17 @@ local function MessageMenu(bubble)
       c.order = cdb.counter
       W.Select(c.key)
       if ui.box then ui.box:SetFocus() end
-    end }
-    items[#items + 1] = { L("invite"), function() Invite(m.f or m.s, m.g) end }
+    end, gameHas = true }
+    items[#items + 1] = { L("invite"), function() Invite(m.f or m.s, m.g) end, invite = true }
     local who = m.f or m.s
     items[#items + 1] = { IsBlocked(who) and L("unblock") or L("block"),
       function() W.SetBlocked(who, not IsBlocked(who)) end }
+    -- someone in a group or channel: the game's own menu (its Invite works)
+    local mine = {}
+    for _, item in ipairs(items) do
+      if not item.invite and not item.gameHas then mine[#mine + 1] = item end
+    end
+    if PlayerMenu(nil, mine, m.f or m.s, m.g) then return end
   end
   Menu(bubble, items)
 end
@@ -2833,6 +2968,7 @@ local function BuildSettings()
   y = Toggle(c, y, L("sQuietInstance"), "quietInstance")
   y = Section(c, y + 6, L("sChat"))
   y = Toggle(c, y, L("sOpenOnWhisper"), "openOnWhisper")
+  y = Toggle(c, y, L("sMergeBNet"), "mergeBNet")
   y = Toggle(c, y, L("sHideChat"), "hideChat")
   y = Toggle(c, y, L("sRecordGroups"), "recordGroups", function() W.Refresh() end)
   y = Toggle(c, y, L("sRecordChannels"), "recordChannels", function() W.Refresh() end)
@@ -3375,18 +3511,19 @@ local function BuildToast()
   local inner = CreateFrame("Frame", nil, t)
   inner:SetPoint("TOPLEFT", 1, -1); inner:SetPoint("BOTTOMRIGHT", -1, 1)
   Round(inner, "BACKGROUND", 9):SetColorTexture(TH.bg[1], TH.bg[2], TH.bg[3], 0.97)
-  t.icon = t:CreateTexture(nil, "ARTWORK")
+  -- on the inner frame: a child frame is drawn over its parent, so anything
+  -- of t's own would sit under that background
+  t.icon = inner:CreateTexture(nil, "ARTWORK")
   t.icon:SetSize(30, 30)
-  t.icon:SetPoint("LEFT", 10, 0)
-  t.name = Label(t, "InimWhisperFontName")
+  t.icon:SetPoint("LEFT", 9, 0)
+  t.name = Label(inner, "InimWhisperFontName")
   t.name:SetPoint("TOPLEFT", t.icon, "TOPRIGHT", 8, 1)
-  t.name:SetPoint("RIGHT", -8, 0)
+  t.name:SetPoint("RIGHT", -7, 0)
   t.name:SetWordWrap(false)
-  t.text = Label(t, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
+  t.text = Label(inner, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
   t.text:SetPoint("BOTTOMLEFT", t.icon, "BOTTOMRIGHT", 8, -1)
-  t.text:SetPoint("RIGHT", -8, 0)
+  t.text:SetPoint("RIGHT", -7, 0)
   t.text:SetWordWrap(false)
-  Tex(t, "HIGHLIGHT", 1, 1, 1, 0.04):SetAllPoints()
   t:SetScript("OnClick", function(self)
     self:Hide()
     W.Show()
@@ -3481,7 +3618,7 @@ local DEFAULTS = {
   launcher = { "TOPRIGHT", "TOPRIGHT", -190, -18 },
   launcherShown = true,
   fontSize = 14, alpha = 96, boxWidth = 300, boxText = 100,
-  pulse = true, toast = true, sound = false, hideChat = false, openOnWhisper = true,
+  pulse = true, toast = true, sound = false, hideChat = false, openOnWhisper = true, mergeBNet = true,
   keep = 150, recordGroups = true, recordChannels = true, tab = "w", theme = "inim", sentHistory = {}, tabStyle = "inside", launcherIcon = "logo",
   notifyFrom = "all", quietCombat = true, quietInstance = false, keywords = "", keywordSound = true, share = true,
 }
@@ -3627,7 +3764,9 @@ local function OpenConversation(name, bnetWho)
     conv = W.Conversation(short, true)
   else
     if type(name) ~= "string" or name == "" or IW.IsSecret(name) then return nil end
-    conv = W.Conversation(IW.ShortName(name), false, name)
+    local friend = W.BNetFriendPlaying(nil, name)
+    if friend then conv = FriendConversation(friend, name)
+    else conv = W.Conversation(IW.ShortName(name), false, name) end
   end
   W.Show()
   W.Select(conv.key)
