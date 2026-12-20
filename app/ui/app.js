@@ -251,9 +251,10 @@ function renderStatus() {
   const box = $("status");
   const connected = ["connected", "idle", "demo"].includes(S.status);
   box.classList.toggle("connected", connected);
-  let text = T(["connected", "idle", "demo", "searching", "lost", "nostrip"].includes(S.status) ? S.status : "starting");
-  box.classList.toggle("warn", ["lost", "nostrip"].includes(S.status));
-  box.title = ["lost", "nostrip"].includes(S.status) ? T(S.status + "Help") : "";
+  const warn = ["lost", "nostrip", "nowow", "noperm"].includes(S.status);
+  let text = T(["connected", "idle", "demo", "searching", ...(warn ? [S.status] : [])].includes(S.status) ? S.status : "starting");
+  box.classList.toggle("warn", warn);
+  box.title = warn ? T(S.status + "Help") : "";
   if (S.translated) text += " · " + T("translatedCount", S.translated);
   $("status-text").textContent = text;
   const resting = Object.keys(S.resting || {});
@@ -537,7 +538,8 @@ function selectedTargets(c) {
     const list = saved.map((x) => (x === "none" ? "" : x)).filter((x) => x === "" || x in S.languages);
     if (list.length) return list;
   }
-  if (c.lang && c.lang !== "?" && !sameLang(c.lang, S.my) && c.lang in S.languages) return [c.lang];
+  if (c.lang && c.lang !== "?" && sameLang(c.lang, S.my)) return [""];   // they write in my language
+  if (c.lang && c.lang !== "?" && c.lang in S.languages) return [c.lang];
   return sameLang(S.my, "en") ? [""] : ["en"];
 }
 
@@ -719,7 +721,8 @@ function openSettings(page) {
 
 function renderSettings() {
   const pages = [
-    ["general", T("tabGeneral"), pageGeneral], ["engines", T("tabEngines"), pageEngines],
+    ["general", T("tabGeneral"), pageGeneral], ["connection", T("tabConnection"), pageConnection],
+    ["engines", T("tabEngines"), pageEngines],
     ["replies", T("tabReplies"), pageReplies], ["alerts", T("tabAlerts"), pageAlerts],
     ["look", T("tabLook"), pageLook], ["features", T("tabFeatures"), pageFeatures],
     ["privacy", T("tabPrivacy"), pagePrivacy],
@@ -766,6 +769,31 @@ function pageGeneral(box) {
   box.append(checkbox(T("showUntranslated"), () => draft.show_untranslated, (v) => { draft.show_untranslated = v; }));
   box.append(checkbox(T("aiContext"), () => draft.ai_context !== false, (v) => { draft.ai_context = v; }));
   box.append(checkbox(T("aiChannels"), () => draft.ai_channels, (v) => { draft.ai_channels = v; }));
+}
+
+function pageConnection(box) {
+  box.append(h("p", { text: T(IS_MAC ? "connectionIntroMac" : "connectionIntro") }));
+  const status = ["connected", "idle", "demo"].includes(S.status) ? T("connected")
+    : T(["searching", "lost", "nostrip", "nowow", "noperm"].includes(S.status) ? S.status : "starting");
+  box.append(field(T("connectionNow"), h("strong", { text: status })));
+  const input = h("input", {
+    type: "text", value: draft.wow_folder || "", spellcheck: false,
+    placeholder: IS_MAC ? "/Applications/World of Warcraft" : "C:\\Program Files (x86)\\World of Warcraft",
+    oninput: (e) => { draft.wow_folder = e.target.value.trim(); },
+  });
+  box.append(field(T("wowFolder"), input, T(IS_MAC ? "wowFolderHelpMac" : "wowFolderHelp")));
+  box.append(h("div", { class: "actions", style: "margin:2px 0 14px" },
+    h("button", { type: "button", class: "btn small", text: T("chooseFolder"), onclick: async () => {
+      const r = await S.api.choose_wow_folder();
+      if (r && r.ok) { draft.wow_folder = r.path; input.value = r.path; }
+    } }),
+    h("button", { type: "button", class: "btn ghost small", text: T("findAlone"),
+      onclick: () => { draft.wow_folder = ""; input.value = ""; } })));
+  if (IS_MAC) {
+    box.append(h("p", { class: "hint", text: T("screenPermHelp") }));
+    box.append(h("div", { class: "actions" }, h("button", { type: "button", class: "btn ghost small",
+      text: T("openScreenSettings"), onclick: () => S.api.open_screen_settings() })));
+  }
 }
 
 function pageEngines(box) {

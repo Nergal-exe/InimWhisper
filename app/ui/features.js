@@ -283,7 +283,7 @@ async function renderStats() {
     h("div", { class: "stat-value", text: value }), h("div", { class: "stat-label", text: label }),
     sub ? h("div", { class: "stat-sub", text: sub }) : null);
   const statusName = { connected: T("connected"), idle: T("connected"), searching: T("searching"), demo: T("demo"),
-    lost: T("statsLost"), nostrip: T("statsLost"), starting: T("starting") }[st.status] || st.status;
+    lost: T("statsLost"), nostrip: T("statsLost"), nowow: T("nowow"), noperm: T("noperm"), starting: T("starting") }[st.status] || st.status;
   const live = st.status === "connected" || st.status === "idle" || st.status === "demo";
   const grid = h("div", { class: "stat-grid" },
     card(T("statsReceived"), st.received),

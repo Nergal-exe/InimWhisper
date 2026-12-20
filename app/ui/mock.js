@@ -143,6 +143,8 @@
     async clear_history() { this.convs.clear(); this.msgs.clear(); return this.get_state(); }
     async open_link() { return true; }
     async focus_wow() { return false; }
+    async choose_wow_folder() { return { ok: true, path: "/Applications/World of Warcraft" }; }
+    async open_screen_settings() { return true; }
     static tone(text) {
       if (/jaja|haha/i.test(text)) return { tone: "joking", tone_sure: true };
       if (/stp|please|por favor/i.test(text)) return { tone: "friendly", tone_sure: false };
