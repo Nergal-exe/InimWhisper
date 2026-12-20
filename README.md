@@ -54,9 +54,11 @@ every message yourself.
   - [Notifications](#notifications)
   - [Spam filter](#spam-filter)
   - [Looks: themes, tabs, button icon](#looks-themes-tabs-button-icon)
+  - [Pinned and tagged messages](#pinned-and-tagged-messages)
   - [All addon settings](#all-addon-settings)
 - [The translation box](#the-translation-box)
 - [The desktop app](#the-desktop-app)
+- [Optional features](#optional-features)
 - [Translation engines](#translation-engines)
 - [In-game commands](#in-game-commands)
 - [Screenshots](#screenshots)
@@ -68,7 +70,7 @@ every message yourself.
 - [FAQ](#faq)
 - [Building and testing](#building-and-testing)
 - [Project layout](#project-layout)
-- [License and credits](#license-and-credits)
+- [License](#license)
 
 Türkçe kullanım kılavuzu: **[README.tr.md](README.tr.md)**
 
@@ -313,19 +315,38 @@ click a name to unblock.
 
 <p align="center"><img src="assets/screenshots/addon-gold.png" width="720" alt="The WoW Gold theme with the tabs under the window"></p>
 
+### Pinned and tagged messages
+
+Right-click a message and choose **Pin** or **Tag**. Both
+are optional: turn them off in **Settings → Features**.
+
+- **Pin** keeps a message in **Saved** (the pin button in the title bar, or
+  `/iw saved`). The copy keeps the line, its translation, who wrote it, where
+  and when, so it stays even after you delete the conversation or the game
+  trims old lines. Unpin it from the message or from Saved.
+- **Tags**: Important, Friend, Guild, Trade, Dungeon, Raid, Quest, PvP,
+  Follow up and Ignore, plus up to 10 of your own (Settings → Features, "a;
+  b"). A message can have several tags; each tag has its own colour.
+- **Saved** lists pinned messages first, then the newest. Filter it by
+  pinned or by tag, jump to the conversation, or remove a message.
+- Tags and pins belong to that one message; they never mark a player.
+
 ### All addon settings
 
-Open them with the gear button in the window's title bar.
+The settings open in **their own window** (the gear button in the title bar,
+or `/iw settings`), with a category list on the left. `/iw settings features`
+opens a category directly. The window can be moved and closes with Escape.
 
-| Section | Settings |
+| Category | Settings |
 |---|---|
-| Theme | Theme, tabs in the list or below the window |
+| Look | Theme, tabs in the list or below the window, text size, **chat text size** (the messages only, 10–24), background opacity |
 | Language | Window language (auto, Türkçe, English), the languages on the bar |
-| Window | Text size, **chat text size** (the messages only, 10–24), background opacity |
 | Translation box | Width and text size of the app's box next to the window |
-| Notifications | Show the button, button icon, glow and preview, sound, notify for everyone or friends and guild, quiet in combat, quiet in dungeons and raids |
-| Chat | Open whispers here, hide whispers from the normal chat window, record group chats, record channels, messages kept per conversation (50–500), share reactions and "typing…", channel words and their sound, your quick replies, your templates |
-| Blocking and spam | Boost/carry sellers, gold sellers, guild recruiting, repeated lines, the blocked players list |
+| Notifications | Show the button, button icon, glow and preview, sound, notify for everyone or friends and guild, quiet in combat, quiet in dungeons and raids, channel words and their sound |
+| Chat | Open whispers here, merge Battle.net and character whispers, hide whispers from the normal chat window, record group chats, record channels, messages kept per conversation (50–500), share reactions and "typing…" |
+| Quick replies | Your quick replies and templates |
+| Features | Pin messages, message tags, your own tags; where to turn the app's features on and off |
+| Blocking | Boost/carry sellers, gold sellers, guild recruiting, repeated lines, the blocked players list |
 
 Settings are saved per character in
 `WTF\Account\<account>\<realm>\<character>\SavedVariables\InimWhisper.lua`;
@@ -398,7 +419,8 @@ it with 🔍, and the matching messages are outlined when you open it.
 - Right-click a person: pin, mute, nickname, note, mark as read, **export the
   chat as TXT or HTML** (with translations), delete.
 - Whisper history is kept for as long as you choose (1 to 3,650 days) or not
-  at all. Group and channel chat is never written to disk.
+  at all. Group and channel chat is never written to disk, except messages you
+  pin or tag yourself.
 - Up to 10 quick replies of its own; unsent drafts are kept per conversation.
 
 ### App settings
@@ -410,6 +432,7 @@ it with 🔍, and the matching messages are outlined when you open it.
 | Replies | Favourite languages, chat command in front, back-translation, switching to WoW after copying (off by default), the translation box and its sound, quick replies |
 | Alerts | Sounds, sounds for group chat, flashing taskbar button |
 | Appearance | Midnight (dark) and Daylight themes, interface text size, **chat text size** (messages and translations only, 85–175%), always on top, Channels tab |
+| Features | Pin messages, message tags and your own tags with colours, tone hints, comparing engines, translation statistics: each can be turned off |
 | Privacy | Save whisper history, days to keep it, delete history (also forgets the saved quick-reply translations) |
 
 ### Keyboard and mouse
@@ -422,6 +445,75 @@ it with 🔍, and the matching messages are outlined when you open it.
 | Right-click a language | Remove it from your favourites |
 | Right-click a person | Pin, mute, nickname, note, mark as read, export, delete |
 
+
+## Optional features
+
+Five extras in the app. Each one is switched on and off in **Settings →
+Features**; switching one off hides it and keeps what it saved.
+
+### Pinned and tagged messages
+
+Hover a message and click **📌** to pin it or **#** to tag it. The bookmark
+button at the top of the contact list opens **Saved**: pinned messages first,
+filters for pinned and for each tag, and buttons to open the conversation,
+copy, change the tags, unpin or remove.
+
+- Saved messages are kept in `marks.json`, apart from the history: deleting
+  the history or a conversation leaves them alone. Each keeps the original,
+  the translation, the language, who wrote it, the conversation and the date.
+- Ten built-in tags (Important, Friend, Guild, Trade, Dungeon, Raid, Quest,
+  PvP, Follow up, Ignore) and up to ten of your own, each with a colour.
+- The addon has its own pins and tags inside the game. They are saved by the
+  game, and the app can't read them: the two sets are separate.
+
+### Tone hints
+
+A small coloured hint under incoming messages: Friendly, Angry, Sarcastic,
+Joking, Rude, Urgent, Confused, Helpful or Formal. A weak guess says
+"Maybe …", and a message with mixed signals says **Unclear**. Plain lines
+get no hint.
+
+- It is worked out on your PC from word lists in several languages and from
+  the shape of the text (capitals, "!!!", "???", "haha", ":D"). It reads the
+  original and the translation and sends nothing anywhere.
+- It never changes the translation, and it is about one message only: it
+  never labels a player or a conversation.
+
+| Message | Hint |
+|---|---|
+| Hey mate, need some help? | Friendly |
+| WHAT ARE YOU DOING?? | Angry |
+| Yeah, great job... | Maybe sarcastic |
+| PLEASE INVITE ME NOW | Urgent |
+
+### Comparing engines
+
+Hover an incoming message and click **⇄**. Pick two to five engines that are
+set up, click **Compare**, and the translations appear side by side with each
+engine's name and time. **Use this** keeps that translation in the history;
+**Make default** moves the engine to the top of your list.
+
+Nothing is compared unless you ask. Each engine is one request (none if it
+already translated that line), so mind the daily limits of free keys.
+
+### Translation statistics
+
+The chart button at the top of the contact list opens the statistics, which
+update every few seconds while they are open:
+
+- messages received and translated, success rate and failures, active
+  conversations (last hour), translations waiting, time of the last one;
+- incoming languages and language pairs (TR → EN, EN → TR and the rest);
+- per engine: requests, average time, success rate, errors, how often you
+  chose it in a comparison, and which engines are resting after a limit;
+- requests in the last minute against the app's cap of 40, the addon
+  connection, and the most recent errors;
+- Today, 7 days, 30 days or all; a bar chart per day; a **Reset** button.
+
+The numbers come from translations the app makes anyway: the panel never
+calls an engine. They are kept on your PC in `stats.json`, as counts only.
+No keys and no message text are shown or saved there; anything that looks like
+a key is cut out of error messages.
 
 ## Translation engines
 
@@ -494,6 +586,8 @@ Type these in the WoW chat box. `/inimwhisper` works as well as `/iw`.
 | `/iw` | Lists all commands |
 | `/iw w` | Opens or closes the InimWhisper window (also: the round button, or a key in Options → Keybindings → AddOns) |
 | `/iw find <text>` | Opens the window and searches names and messages |
+| `/iw settings` | Opens the settings window; `/iw settings features` (or `look`, `lang`, `box`, `notify`, `chat`, `replies`, `block`) opens one category |
+| `/iw saved` | Opens the window on your pinned and tagged messages |
 | `/iw on` / `/iw off` | Turns sending to the app on or off. When off, the strip is hidden |
 | `/iw test` | Sends 4 sample messages to the app, to check the connection |
 | `/iw status` | Shows whether sending is on, how many lines are waiting, how many lines the filters hid, and whether the strip is visible |
@@ -659,7 +753,10 @@ translation.
   Deleting the history in **Settings → Privacy** deletes them too.
 - **Whisper history** is kept in `history.json` next to the app for as long as
   you choose, and can be turned off or deleted in **Settings → Privacy**.
-  Group and channel chat is never saved.
+  Group and channel chat is never saved, except a message you pin or tag
+  yourself: that one goes to `marks.json`, and stays until you remove it.
+- **Statistics** (`stats.json`) hold counts only: no message text, no names,
+  no keys. **Reset** in the statistics panel deletes them.
 - Text from other players is only ever shown as plain text. Nothing in chat can
   make the app or the addon do anything.
 - Lines sent to AI engines are wrapped as quoted data with the instruction to
@@ -871,22 +968,13 @@ requirements-mac.txt      Mac build (adds PyObjC and keyring)
 .github/workflows/        release build: Windows exe, Mac apps, addon zip
 ```
 
-## License and credits
+## License
 
 InimWhisper is free software: you can redistribute it and/or modify it under
 the terms of the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
-- The idea of passing chat through a screen strip comes from
-  [Forever Translate](https://github.com/nifflas3092/forever-translate) (MIT).
-- Many messenger features were inspired by
-  [Whisper Messenger](https://www.curseforge.com/wow/addons/whisper-messenger)
-  (MIT). The WoW, WoW Gold, ElvUI, Jade and Warm colour themes follow its
-  presets, and the window's icons and the chat-bubble button in `addon/InimWhisper/Media` come from it
-  and from [Tabler Icons](https://tabler.io/icons) (MIT); see
-  `Media/LICENSE-icons.txt`.
-- The reaction pictures (`Media/reactions.tga`) are
-  [Twemoji](https://github.com/jdecked/twemoji) by Twitter, Inc. and other
-  contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The licences of the icons and pictures in `addon/InimWhisper/Media` are in
+`Media/LICENSE-icons.txt`.
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered
 trademarks of Blizzard Entertainment, Inc. InimWhisper is not affiliated with

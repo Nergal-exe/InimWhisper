@@ -48,9 +48,11 @@ English documentation: **[README.md](README.md)**
   - [Bildirimler](#bildirimler)
   - [Spam filtresi](#spam-filtresi)
   - [Görünüm: tema, sekmeler, düğme simgesi](#görünüm-tema-sekmeler-düğme-simgesi)
+  - [Sabitlenen ve etiketlenen mesajlar](#sabitlenen-ve-etiketlenen-mesajlar)
   - [Addon ayarlarının tamamı](#addon-ayarlarının-tamamı)
 - [Çeviri kutusu](#çeviri-kutusu)
 - [Masaüstü programı](#masaüstü-programı)
+- [İsteğe bağlı özellikler](#i̇steğe-bağlı-özellikler)
 - [Çeviri motorları](#çeviri-motorları)
 - [Oyun içi komutlar](#oyun-içi-komutlar)
 - [Kurulum](#kurulum)
@@ -284,19 +286,40 @@ isme tıklarsan engel kalkar.
 
 <p align="center"><img src="assets/screenshots/addon-gold.png" width="720" alt="WoW Gold teması, sekmeler pencerenin altında"></p>
 
+### Sabitlenen ve etiketlenen mesajlar
+
+Bir mesaja sağ tıklayıp **Sabitle** ya da **Etiketle**'yi seç. İkisi de
+isteğe bağlıdır; **Ayarlar → Özellikler**'den kapatılabilir.
+
+- **Sabitle**, mesajı **Kaydedilenler**'e koyar (başlıktaki raptiye düğmesi
+  ya da `/iw kaydedilenler`). Kopyada satırın kendisi, çevirisi, yazan, yeri
+  ve tarihi durur; konuşmayı silsen ya da eski satırlar silinse de kalır.
+  Sabitlemeyi mesajdan ya da Kaydedilenler'den kaldırabilirsin.
+- **Etiketler**: Önemli, Arkadaş, Lonca, Ticaret, Zindan, Baskın, Görev, PvP,
+  Takip ve Yoksay; artı en fazla 10 kendi etiketin (Ayarlar → Özellikler,
+  "a; b"). Bir mesaja birden çok etiket verilebilir; her etiketin rengi
+  vardır.
+- **Kaydedilenler** önce sabitlenenleri, sonra en yenileri gösterir.
+  Sabitlenenlere ya da bir etikete göre süzebilir, konuşmaya gidebilir ya da
+  mesajı kaldırabilirsin.
+- Etiket ve sabitleme yalnızca o mesaja aittir; hiçbir oyuncuyu işaretlemez.
+
 ### Addon ayarlarının tamamı
 
-Pencerenin başlığındaki dişli düğmesiyle açılır.
+Ayarlar **ayrı bir pencerede** açılır (başlıktaki dişli düğmesi ya da
+`/iw ayarlar`); solda kategoriler vardır. `/iw ayarlar features` bir
+kategoriyi doğrudan açar. Pencere taşınabilir, Esc ile kapanır.
 
-| Bölüm | Ayarlar |
+| Kategori | Ayarlar |
 |---|---|
-| Tema | Tema; sekmeler listede ya da pencerenin altında |
+| Görünüm | Tema; sekmeler listede ya da pencerenin altında; yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar, 10–24), arka plan opaklığı |
 | Dil | Pencerenin dili (Oto, Türkçe, English); çubuktaki çeviri dilleri |
-| Pencere | Yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar, 10–24), arka plan opaklığı |
 | Çeviri kutusu | Programın yan kutusunun genişliği ve yazı boyutu |
-| Bildirimler | Düğmeyi göster, düğme simgesi, parlama ve önizleme, ses, bildirim kimden gelsin, dövüşte sessiz, zindan/baskında sessiz |
-| Sohbet | Fısıldarken bu pencere açılsın, fısıltıları normal sohbette gizle, grup sohbetlerini kaydet, kanalları kaydet, konuşma başına saklanan mesaj (50–500), tepki ve "yazıyor…" paylaşımı, kanal kelimeleri ve sesi, hazır yanıtların, şablonların |
-| Engelleme ve spam | Boost/carry satıcıları, gold satıcıları, lonca alımı, tekrarlanan satırlar, engellenenler listesi |
+| Bildirimler | Düğmeyi göster, düğme simgesi, parlama ve önizleme, ses, bildirim kimden gelsin, dövüşte sessiz, zindan/baskında sessiz, kanal kelimeleri ve sesi |
+| Sohbet | Fısıldarken bu pencere açılsın, Battle.net ve karakter fısıltılarını birleştir, fısıltıları normal sohbette gizle, grup sohbetlerini kaydet, kanalları kaydet, konuşma başına saklanan mesaj (50–500), tepki ve "yazıyor…" paylaşımı |
+| Hazır yanıtlar | Hazır yanıtların ve şablonların |
+| Özellikler | Mesaj sabitleme, mesaj etiketleri, kendi etiketlerin; programın özelliklerini nereden açıp kapatacağın |
+| Engelleme | Boost/carry satıcıları, gold satıcıları, lonca alımı, tekrarlanan satırlar, engellenenler listesi |
 
 Ayarlar karakter başına
 `WTF\Account\<hesap>\<sunucu>\<karakter>\SavedVariables\InimWhisper.lua`
@@ -368,7 +391,8 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 - Kişiye sağ tık: sabitle, sessize al, takma ad, not, okundu işaretle,
   **sohbeti TXT ya da HTML olarak dışa aktar** (çevirileriyle), sil.
 - Fısıltı geçmişi istediğin kadar (1–3.650 gün) ya da hiç saklanmaz. Grup ve
-  kanal sohbeti diske hiç yazılmaz.
+  kanal sohbeti diske yazılmaz; yalnızca senin sabitlediğin ya da
+  etiketlediğin mesajlar saklanır.
 - Programın kendi 10 hazır yanıtı; gönderilmemiş taslaklar konuşma başına
   saklanır.
 
@@ -381,6 +405,7 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 | Yanıtlar | Sık kullanılan diller, başa sohbet komutu, geri çeviri, kopyaladıktan sonra WoW'a geçme (varsayılan kapalı), çeviri kutusu ve sesi, hazır yanıtlar |
 | Bildirimler | Sesler, grup sohbeti sesleri, görev çubuğunda yanıp sönme |
 | Görünüm | Gece (koyu) ve Gündüz temaları, arayüz yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar ve çeviriler, %85–175), her zaman üstte, Kanallar sekmesi |
+| Özellikler | Mesaj sabitleme, mesaj etiketleri ve renkli kendi etiketlerin, ton ipuçları, motor karşılaştırma, çeviri istatistikleri; her biri kapatılabilir |
 | Gizlilik | Fısıltı geçmişini kaydet, kaç gün saklanacağı, geçmişi sil (kayıtlı hazır yanıt çevirilerini de siler) |
 
 <p align="center"><img src="assets/screenshots/app-engines.png" width="820" alt="Ayarlar → Çeviri motorları: sadece çevrimdışı, oyun adlarını çevirme, ek terimler"></p>
@@ -394,6 +419,77 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 | Dile Ctrl+tık ya da Shift+tık | Birden çok dil seç |
 | Dile sağ tık | Sık kullanılanlardan kaldır |
 | Kişiye sağ tık | Sabitle, sessize al, takma ad, not, okundu, dışa aktar, sil |
+
+## İsteğe bağlı özellikler
+
+Programda beş ek özellik var. Her biri **Ayarlar → Özellikler**'den açılıp
+kapatılır; kapatılan özellik gizlenir, kaydettikleri silinmez.
+
+### Sabitlenen ve etiketlenen mesajlar (program)
+
+Mesajın üzerine gel; **📌** ile sabitle, **#** ile etiketle. Kişi listesinin
+üstündeki yer imi düğmesi **Kaydedilenler**'i açar: önce sabitlenenler,
+sabitlenenler ve her etiket için süzgeç, konuşmaya git, kopyala, etiketleri
+değiştir, sabitlemeyi kaldır ya da sil.
+
+- Kaydedilen mesajlar geçmişten ayrı, `marks.json` dosyasında durur; geçmişi
+  ya da bir konuşmayı silmek onlara dokunmaz. Her birinde asıl metin,
+  çeviri, dil, yazan, konuşma ve tarih saklanır.
+- On hazır etiket (Önemli, Arkadaş, Lonca, Ticaret, Zindan, Baskın, Görev,
+  PvP, Takip, Yoksay) ve renkleriyle en fazla on kendi etiketin.
+- Addon'un oyun içinde kendi sabitleme ve etiketleri vardır. Onları oyun
+  kaydeder, program okuyamaz; iki liste ayrıdır.
+
+### Ton ipuçları
+
+Gelen mesajların altında küçük, renkli bir ipucu: Samimi, Öfkeli, Alaycı,
+Şaka, Kaba, Acil, Kafası karışık, Yardımsever ya da Resmî. Zayıf bir tahmin
+"Muhtemel …" der; işaretleri birbirini tutmayan mesaj **Belirsiz** der. Düz
+satırlarda ipucu çıkmaz.
+
+- Bilgisayarında, birkaç dildeki kelime listeleri ve metnin biçimiyle
+  (büyük harf, "!!!", "???", "haha", ":D") hesaplanır. Asıl metni ve
+  çeviriyi okur, hiçbir yere bir şey göndermez.
+- Çeviriyi asla değiştirmez ve yalnızca o mesajla ilgilidir: bir oyuncuyu ya
+  da konuşmayı asla etiketlemez.
+
+| Mesaj | İpucu |
+|---|---|
+| Hey mate, need some help? | Samimi |
+| WHAT ARE YOU DOING?? | Öfkeli |
+| Yeah, great job... | Muhtemel alaycı |
+| PLEASE INVITE ME NOW | Acil |
+
+### Motor karşılaştırma
+
+Gelen bir mesajın üzerine gelip **⇄**'ye tıkla. Ayarlı motorlardan iki ile
+beş arasını seç, **Karşılaştır**'a bas; çeviriler motor adı ve süresiyle yan
+yana çıkar. **Bunu seç** o çeviriyi geçmişe kaydeder; **Varsayılan yap**
+motoru listenin başına taşır.
+
+Sen istemedikçe karşılaştırma yapılmaz. Her motor bir istek harcar (o satırı
+daha önce çevirdiyse harcamaz); ücretsiz anahtarların günlük limitlerine
+dikkat et.
+
+### Çeviri istatistikleri
+
+Kişi listesinin üstündeki grafik düğmesi istatistikleri açar; açıkken birkaç
+saniyede bir yenilenir:
+
+- gelen ve çevrilen mesajlar, başarı oranı ve hatalar, aktif konuşmalar (son
+  bir saat), bekleyen çeviriler, son çevirinin zamanı;
+- gelen diller ve dil çiftleri (TR → EN, EN → TR ve diğerleri);
+- motor başına: istek, ortalama süre, başarı oranı, hata, karşılaştırmada kaç
+  kez seçildiği ve limit yüzünden dinlenen motorlar;
+- son bir dakikadaki istekler ve programın 40'lık üst sınırı, addon
+  bağlantısı ve son hatalar;
+- Bugün, 7 gün, 30 gün ya da tümü; günlere göre çubuk grafik; **Sıfırla**
+  düğmesi.
+
+Sayılar programın zaten yaptığı çevirilerden gelir: panel hiçbir motoru
+çağırmaz. Bilgisayarında `stats.json` dosyasında yalnızca sayı olarak tutulur.
+Anahtar ya da mesaj metni ne gösterilir ne saklanır; hata mesajlarında
+anahtara benzeyen her şey kesilir.
 
 ## Çeviri motorları
 
@@ -456,6 +552,8 @@ Oyunun sohbet kutusuna yaz. `/iw` yerine `/inimwhisper` da olur.
 | `/iw` | Tüm komutları listeler |
 | `/iw w` | InimWhisper penceresini açar/kapatır |
 | `/iw find <metin>` | Pencereyi açar, isimlerde ve mesajlarda arar |
+| `/iw ayarlar` | Ayarlar penceresini açar; `/iw ayarlar features` (ya da `look`, `lang`, `box`, `notify`, `chat`, `replies`, `block`) bir kategoriyi açar |
+| `/iw kaydedilenler` | Pencereyi sabitlenen ve etiketlenen mesajlarla açar |
 | `/iw on` / `/iw off` | Programa göndermeyi açar/kapatır; kapalıyken şerit gizlenir |
 | `/iw test` | Bağlantıyı denemek için programa 4 örnek mesaj gönderir |
 | `/iw status` | Gönderme durumu, bekleyen satırlar, gizlenen satırlar, şeridin görünürlüğü |
@@ -556,7 +654,9 @@ Bunun dışında hiçbir şey gönderilmez.
 **Verilerin:** hesap, reklam, analiz ya da telemetri yok. Program yalnızca
 açtığın çeviri motorlarına bağlanır. API anahtarları Windows DPAPI ile
 şifrelenir. Fısıltı geçmişi istediğin süre saklanır ve silinebilir; grup ve
-kanal sohbeti kaydedilmez. Diğer oyuncuların metni her zaman düz metin olarak
+kanal sohbeti kaydedilmez (yalnızca senin sabitlediğin ya da etiketlediğin
+mesajlar `marks.json`'a yazılır). İstatistikler (`stats.json`) yalnızca
+sayıdır: mesaj metni, isim ya da anahtar içermez. Diğer oyuncuların metni her zaman düz metin olarak
 gösterilir, sohbetteki hiçbir şey programa ya da addon'a bir şey yaptıramaz.
 
 **Yayıncılar:** şerit taşıdığı sohbeti (fısıltılar dahil) içerir ve bir
