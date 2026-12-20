@@ -1284,6 +1284,69 @@ class AddonWindowTests(unittest.TestCase):
         conv = self.g.InimWhisperCharDB.convs["w:Pedro"]
         self.assertEqual((conv.unread, conv.msgs[1].o), (0, True))
 
+    def test_settings_window_pins_tags_and_saved(self):
+        cdb = self.g.InimWhisperCharDB
+        self.W.Show()
+        # the settings are their own window, one page per category
+        pages = [p[1] for p in self.W.SETTINGS_PAGES.values()]
+        self.assertEqual(pages, ["look", "lang", "box", "notify", "chat", "replies", "features", "block"])
+        self.W.ToggleSettings("features")
+        self.assertEqual(cdb.settingsPage, "features")
+        self.W.ToggleSettings("nonsense")
+        self.assertEqual(cdb.settingsPage, "look")
+        self.W.ScrollSettings(40)
+        self.W.ToggleSettings()
+        # pin and tag a message
+        self.whisper("CHAT_MSG_WHISPER", "dungeon at 9, entrance is south", "Pedro-Realm")
+        self.whisper("CHAT_MSG_WHISPER", "ok", "Pedro-Realm")
+        conv = cdb.convs["w:Pedro"]
+        m = conv.msgs[1]
+        self.assertTrue(self.W.TogglePin(conv, m))
+        self.W.ToggleTag(conv, m, "dungeon")
+        cdb.customTags = "RaidTeam; raidteam; " + "; ".join(f"t{i}" for i in range(20))
+        tags = [t.id for t in self.W.Tags().values()]
+        self.assertEqual(len(tags), 20)              # 10 built in + at most 10 of mine
+        self.assertEqual(tags.count("c:raidteam"), 1)
+        self.W.ToggleTag(conv, m, "c:raidteam")
+        e = cdb.marks[m.mk]
+        self.assertEqual((e.x, e.s, e.k), ("dungeon at 9, entrance is south", "Pedro", "w:Pedro"))
+        self.assertEqual(len(self.W.Saved("pin")), 1)
+        self.assertEqual(len(self.W.Saved("dungeon")), 1)
+        self.assertEqual(len(self.W.Saved("trade")), 0)
+        self.assertIn("#Dungeon", self.W.MarkText(m))
+        self.assertIn("pinned", self.W.MarkText(m))
+        self.assertEqual(self.W.MarkText(conv.msgs[2]), "")
+        # the panel draws (every frame says it is shown here)
+        self.lua.execute("""
+          local make = CreateFrame
+          CreateFrame = function(...)
+            local f = make(...)
+            rawset(f, "IsShown", function() return true end)
+            return f
+          end
+        """)
+        self.W.ToggleSaved()
+        self.W.RefreshSaved()
+        # deleting the conversation keeps what was saved
+        self.W.Delete("w:Pedro")
+        self.assertIsNone(cdb.convs["w:Pedro"])
+        self.assertEqual(len(self.W.Saved()), 1)
+        self.assertFalse(self.W.OpenSaved(e.id))
+        # features off: hidden, not lost
+        cdb.featPins = False
+        self.assertEqual(len(self.W.Saved("pin")), 0)
+        self.assertEqual(len(self.W.Saved()), 1)    # still tagged
+        cdb.featTags = False
+        self.assertEqual(len(self.W.Saved()), 0)
+        cdb.featPins = cdb.featTags = True
+        self.assertEqual(len(self.W.Saved()), 1)
+        # untag and unpin: gone
+        self.W.SavedTag(e.id, "dungeon")
+        self.W.SavedTag(e.id, "c:raidteam")
+        self.W.SavedPin(e.id)
+        self.assertIsNone(cdb.marks[e.id])
+        self.W.RefreshSaved()
+
 
 class ExportTests(unittest.TestCase):
     def test_search_finds_words_in_messages(self):
@@ -1563,3 +1626,201 @@ class SimulatorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def stats_day():
+    import stats
+    return stats._day()
+
+
+class ToneTests(unittest.TestCase):
+    def test_examples_from_the_request(self):
+        import tone
+        self.assertEqual(tone.detect("Hey mate, need some help?")[0], "friendly")
+        self.assertEqual(tone.detect("WHAT ARE YOU DOING??"), ("angry", True))
+        self.assertEqual(tone.detect("Yeah, great job..."), ("sarcastic", False))   # "maybe sarcastic"
+        self.assertEqual(tone.detect("PLEASE INVITE ME NOW")[0], "urgent")
+
+    def test_more_tones_and_plain_lines(self):
+        import tone
+        self.assertEqual(tone.detect("lol xD")[0], "joking")
+        self.assertEqual(tone.detect("you are an idiot")[0], "toxic")
+        self.assertEqual(tone.detect("i dont understand, where is the quest?")[0], "confused")
+        self.assertEqual(tone.detect("Bonjour monsieur, pourriez-vous m'aider?")[0], "formal")
+        self.assertEqual(tone.detect("yardım edebilirim, gel göstereyim")[0], "helpful")
+        for plain in ("ok", "anyone selling linen cloth?", "", "WTS [Thorium Bar] 4g"):
+            self.assertEqual(tone.detect(plain)[0], "neutral", plain)
+        # the translation helps with languages the word lists don't know
+        self.assertEqual(tone.detect("ты идиот", "you are an idiot")[0], "toxic")
+
+    def test_mixed_signals_are_unclear(self):
+        import tone
+        self.assertEqual(tone.detect("haha you idiot"), ("unclear", False))
+
+
+class StatsTests(unittest.TestCase):
+    def test_counts_engines_and_periods_and_survive_a_restart(self):
+        import stats
+        path = os.path.join(tempfile.mkdtemp(), "stats.json")
+        s = stats.Stats(path)
+        for _ in range(3):
+            s.received()
+        s.translation("es", "tr", True)
+        s.translation("tr", "en", True, outgoing=True)
+        s.translation(None, None, False)
+        s.engine_call("google", True, 200)
+        s.engine_call("google", True, 400)
+        s.engine_call("gemini", False, 50, "HTTP 403 key=AIzaSyA1234567890abcdefghijklmnop rejected")
+        s.chosen("google")
+        # an older day counts for the month but not for today
+        s.days["2000-01-01"] = stats._empty_day()
+        s.days[stats._day(time.time() - 3 * 86400)] = dict(stats._empty_day(), recv=5, ok=4)
+        day = s.summary("day")
+        self.assertEqual((day["received"], day["translated"], day["failed"], day["replies"]), (3, 2, 1, 1))
+        self.assertEqual(day["languages"], [("es", 1)])
+        self.assertEqual(dict(day["pairs"]), {"es>tr": 1, "tr>en": 1})
+        self.assertEqual(day["tr_en"], 1)
+        g = next(e for e in day["engines"] if e["id"] == "google")
+        self.assertEqual((g["calls"], g["avg_ms"], g["success"], g["chosen"]), (2, 300, 100, 1))
+        gem = next(e for e in day["engines"] if e["id"] == "gemini")
+        self.assertEqual((gem["errors"], gem["success"], gem["avg_ms"]), (1, 0, None))
+        # no keys in the error list
+        self.assertNotIn("AIzaSy", day["errors"][0]["text"])
+        week = s.summary("week")
+        self.assertEqual(week["received"], 8)
+        self.assertEqual(len(week["series"]), 2)
+        s.save()
+        again = stats.Stats(path)
+        self.assertEqual(again.summary("week")["received"], 8)
+        self.assertNotIn("2000-01-01", again.days)    # too old: dropped
+        again.reset()
+        self.assertEqual(stats.Stats(path).summary("all")["received"], 0)
+
+    def test_switched_off_counts_nothing(self):
+        import stats
+        s = stats.Stats(None)
+        s.enabled = False
+        s.received()
+        s.engine_call("google", True, 10)
+        self.assertEqual(s.summary("all")["received"], 0)
+        self.assertEqual(s.summary("all")["engines"], [])
+
+
+class MarksTests(unittest.TestCase):
+    def test_custom_tags_are_cleaned(self):
+        import store
+        self.assertEqual(store.clean_value("custom_tags", [
+            {"name": "  Raid   team ", "color": "#AABBCC"}, {"name": "raid team"}, {"name": "x", "color": "red"},
+            {"name": ""}, "junk"]), [{"name": "Raid team", "color": "#aabbcc"}, {"name": "x", "color": "#9aa3b2"}])
+        self.assertEqual(len(store.clean_value("custom_tags", [{"name": f"t{i}"} for i in range(30)])), 10)
+        self.assertIsNone(store.clean_value("custom_tags", "a,b"))
+        self.assertTrue(store.valid_tag("trade") and store.valid_tag("c:raid team"))
+        self.assertFalse(store.valid_tag("<b>") or store.valid_tag("c:") or store.valid_tag(5))
+
+    def make_core(self):
+        import store
+        tmp = tempfile.mkdtemp()
+        store.CONFIG_PATH = os.path.join(tmp, "config.json")
+        store.HISTORY_PATH = os.path.join(tmp, "history.json")
+        import inimwhisper
+        config = store.load_config()
+        config["engines"] = []
+        config["my_language"] = "tr"
+        core = inimwhisper.Core(config)
+        core.translator.incoming = lambda *a, **k: engines.Result("acele et lütfen, HEMEN", "en", "google")
+        core.on_payload(bridge.parse_payload("M\twhisper\tWhisper\t\tPedro\tPALADIN\t\tPLEASE INVITE ME NOW"))
+        core.on_payload(bridge.parse_payload("M\tparty\tParty\t\tAna\tPRIEST\t\tpull in 5"))
+        core.pool.shutdown(wait=True)
+        core.pool = inimwhisper.ThreadPoolExecutor(max_workers=2)
+        return core, tmp, inimwhisper.Api(core)
+
+    def test_pins_and_tags_survive_clearing_the_history(self):
+        core, tmp, api = self.make_core()
+        msg = core.history.messages("w:Pedro")[0]
+        self.assertEqual(msg["tone"], "urgent")
+        self.assertTrue(api.pin_message(msg["id"], True))
+        self.assertTrue(api.tag_message(msg["id"], ["important", "c:raid team", "<script>"]))
+        shown = api.messages("w:Pedro")[0]
+        self.assertEqual((shown["pinned"], shown["tags"]), (True, ["important", "c:raid team"]))
+        saved = api.saved()
+        self.assertEqual(len(saved), 1)
+        e = saved[0]
+        self.assertEqual((e["who"], e["text"], e["tr"], e["lang"], e["title"]),
+                         ("Pedro", "PLEASE INVITE ME NOW", "acele et lütfen, HEMEN", "en", "Pedro"))
+        self.assertEqual(e["live"], msg["id"])
+        self.assertTrue(os.path.exists(os.path.join(tmp, "marks.json")))
+        # clearing the history keeps them; a new start reads them back
+        api.clear_history()
+        self.assertEqual(api.saved()[0]["live"], None)
+        import store
+        self.assertEqual(len(store.Marks(os.path.join(tmp, "marks.json")).all()), 1)
+        # turned off: hidden, not lost
+        core.config["feature_pins"] = False
+        self.assertEqual(api.saved()[0]["pinned"], 0)
+        core.config["feature_tags"] = False
+        self.assertEqual(api.saved(), [])
+        self.assertFalse(api.pin_message(msg["id"], True))
+        core.config["feature_pins"] = core.config["feature_tags"] = True
+        # untag and unpin from Saved: gone
+        self.assertTrue(api.update_saved(e["id"], {"tags": []}))
+        self.assertTrue(api.update_saved(e["id"], {"pinned": False}))
+        self.assertEqual(api.saved(), [])
+        self.assertFalse(api.update_saved(e["id"], {"remove": True}))
+
+    def test_tone_can_be_switched_off(self):
+        core, tmp, api = self.make_core()
+        self.assertEqual(api.messages("w:Pedro")[0]["tone"], "urgent")
+        self.assertEqual(api.messages("g:party")[0]["tone"], "")      # a plain line: no hint
+        core.config["feature_tone"] = False
+        self.assertNotIn("tone", api.messages("w:Pedro")[0])
+
+    def test_compare_choose_and_default_engine(self):
+        core, tmp, api = self.make_core()
+        msg = core.history.messages("w:Pedro")[0]
+        calls = []
+
+        def incoming(text, context=None, force_engine=None, allow_ai=True):
+            calls.append(force_engine)
+            if force_engine == "mymemory":
+                raise engines.RateLimited("daily limit, key=abcdefghijklmnopqrstuvwxyz123456")
+            core.translator.usage[force_engine] = core.translator.usage.get(force_engine, 0) + 1
+            return engines.Result(f"{force_engine}: beni davet et", "en", force_engine)
+        core.translator.incoming = incoming
+        out = api.compare(msg["id"], ["google", "lingva", "mymemory", "google", "nope", "deepl", "gemini", "groq"])
+        self.assertTrue(out["ok"])
+        self.assertEqual(sorted(calls), sorted(["google", "lingva", "mymemory", "deepl", "gemini"]))  # at most 5
+        by = {r["engine"]: r for r in out["results"]}
+        self.assertEqual(by["lingva"]["text"], "lingva: beni davet et")
+        self.assertNotIn("abcdefghijklmnop", by["mymemory"]["error"])
+        self.assertTrue(api.choose_translation(msg["id"], by["lingva"]["text"], "lingva"))
+        self.assertEqual(core.history.find(msg["id"])["tr"], "lingva: beni davet et")
+        # the fake translator made no engine calls; the choice is counted on its own
+        self.assertEqual(core.stats.days[stats_day()]["chosen"], {"lingva": 1})
+        self.assertTrue(api.make_default_engine("lingva"))
+        self.assertEqual(core.config["engines"][0], "lingva")
+        self.assertFalse(api.make_default_engine("nope"))
+        core.config["feature_compare"] = False
+        self.assertFalse(api.compare(msg["id"], ["google"])["ok"])
+
+    def test_stats_from_real_traffic(self):
+        core, tmp, api = self.make_core()
+        st = api.stats("day")
+        self.assertEqual((st["received"], st["translated"]), (2, 2))
+        self.assertEqual(st["languages"], [("en", 2)])
+        self.assertEqual(st["calls_per_minute"], engines.MAX_CALLS_PER_MINUTE)
+        self.assertNotIn("key", " ".join(str(v) for v in st.values()).lower().replace("keys", ""))
+        api.reset_stats()
+        self.assertEqual(api.stats("all")["received"], 0)
+
+    def test_engine_calls_are_reported(self):
+        t = engines.Translator({"engines": ["google"], "my_language": "tr"})
+        seen = []
+        t.on_call = lambda *a: seen.append(a)
+
+        class Fake:
+            id, name, kind = "google", "Google", "mt"
+            def ready(self): return True
+            def translate(self, text, target, src=None, ctx=None): return "en", "merhaba dünya"
+        t.chain = lambda: [Fake()]
+        t.incoming("hello world")
+        self.assertEqual([(a[0], a[1]) for a in seen], [("google", True)])
