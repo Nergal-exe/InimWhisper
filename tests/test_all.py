@@ -994,6 +994,68 @@ class AddonWindowTests(unittest.TestCase):
         self.W.OpenWhisper("Pedro-Realm")
         self.assertIsNone(convs["w:Pedro"])
 
+    def test_game_menu_merge_and_ended_group(self):
+        lua = self.lua
+        lua.execute("""
+          Now = 1000
+          time = function() return Now end
+          InGroupNow = true
+          function IsInGroup() return InGroupNow end
+          Opened, Mods = {}, {}
+          Menu = { ModifyMenu = function(tag, fn) Mods[tag] = fn end }
+          function UnitPopup_OpenMenu(which, ctx)
+            Opened[#Opened + 1] = { which = which, name = ctx.name, id = ctx.bnetIDAccount }
+            -- the game builds its menu, then calls what addons added
+            local made = {}
+            local root = { CreateDivider = function() end, CreateTitle = function() end,
+              CreateButton = function(_, text) made[#made + 1] = text end }
+            Mods[which == "BN_FRIEND" and "MENU_UNIT_BN_FRIEND" or "MENU_UNIT_FRIEND"](nil, root, ctx)
+            LastItems = made
+          end
+          function BNGetNumFriends() return 1 end
+          C_BattleNet = {
+            GetFriendAccountInfo = function() return { accountName = "|Kq1|k", battleTag = "ErlikKhan#1",
+              bnetAccountID = 9, gameAccountInfo = { isOnline = true, clientProgram = "WoW",
+              characterName = "Turgen", playerGuid = "Player-77" } } end,
+            GetAccountInfoByID = function() return { accountName = "|Kq1|k", battleTag = "ErlikKhan#1",
+              gameAccountInfo = { isOnline = true, clientProgram = "WoW", characterName = "Turgen",
+              playerGuid = "Player-77", gameAccountID = 5 } } end,
+          }
+        """)
+        ev = self.wframe.onOnEvent
+        convs = self.g.InimWhisperCharDB.convs
+        # an old conversation with the character, from before
+        self.whisper("CHAT_MSG_WHISPER", "selam", "Turgen-Realm")   # another character's guid
+        self.assertIsNotNone(convs["w:Turgen"])
+        lua.execute("Now = 1001")
+        # the same person writes with Battle.net: one conversation, under their Battle.net name
+        ev(self.wframe, "CHAT_MSG_BN_WHISPER", "naber", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 2, "", 9)
+        lua.execute("Now = 1002")
+        ev(self.wframe, "CHAT_MSG_WHISPER", "dc", "Turgen-Realm", "", "", "", "", 0, 0, "", 0, 3, "Player-77")
+        self.assertIsNone(convs["w:Turgen"])
+        texts = [m.x for m in convs["w:ErlikKhan"].msgs.values()]
+        self.assertEqual(texts, ["selam", "naber", "dc"])
+        # right-click on them: the game's own menu, with my items under it
+        self.W.Select("w:ErlikKhan")
+        lua.execute("MyItems = { { 'Pin', function() end } }")
+        self.W.PlayerMenu(convs["w:ErlikKhan"], self.g.MyItems, None, None)
+        self.assertEqual(self.g.Opened[1].which, "BN_FRIEND")
+        self.assertEqual(self.g.Opened[1].id, 9)
+        self.assertEqual(list(self.g.LastItems.values()), ["Pin"])
+        self.W.PlayerMenu(None, lua.table(), "Tradeguy-Realm", None)
+        self.assertEqual((self.g.Opened[2].which, self.g.Opened[2].name), ("FRIEND", "Tradeguy-Realm"))
+        # a group that is over: nothing goes to it
+        self.W.UpdateGroupSession()
+        ev(self.wframe, "CHAT_MSG_PARTY", "hi", "Tank-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-1")
+        party = [k for k in convs.keys() if str(k).startswith("g:party:")][0]
+        self.W.Select(party)
+        self.assertFalse(self.W.GroupOver(convs[party]))
+        lua.execute("InGroupNow = false")
+        ev(self.wframe, "GROUP_LEFT")
+        self.assertTrue(self.W.GroupOver(convs[party]))
+        self.assertIsNone(self.W.Request("neden"))
+        self.assertFalse(self.W.SendText("neden"))
+
     def test_new_group_new_conversation_and_hooks(self):
         lua = self.lua
         lua.execute("""
