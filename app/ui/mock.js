@@ -50,7 +50,11 @@
         sound: "chime", sound_groups: false, flash_window: true, channels_tab: true,
         translate: {}, favorite_languages: EN ? ["es", "de", "fr", "ru", "tr"] : ["en", "de", "fr", "es", "ru"],
         quick_replies: EN ? ["on my way", "one minute", "thanks!"] : ["geliyorum", "bir dakika", "teşekkürler!"], contacts: {}, drafts: {},
+        feature_pins: true, feature_tags: true, feature_tone: true, feature_compare: true, feature_stats: true,
+        custom_tags: [{ name: "Raid team", color: "#e88bd1" }],
       };
+      this.marks = new Map();
+      this.statsData = { recv: 0, ok: 0 };
       // two older lines so the log isn't empty
       this.add(["w:Pedro", "Pedro", "whispers", "PALADIN", "buenas, eres tanque?", EN ? "hey, are you a tank?" : "selam, tank mısın?", "es"], now() - 600, true);
       this.add(["w:Pedro", "Pedro", "whispers", "", "sí, guerrero protección", null, "es"], now() - 560, true, true, EN ? "yes, protection warrior" : "evet, koruma savaşçısı");
@@ -69,11 +73,14 @@
       this.msgs.get(conv).push(m);
       c.last = ts; c.preview = text; c.preview_out = !!out;
       if (!quiet && conv !== this.active) c.unread += 1;
+      if (!out) Object.assign(m, MockApi.tone(text));
+      if (!out) this.statsData.recv += 1;
       if (quiet && !out) { m.state = "done"; m.tr = tr; m.lang = lang; m.engine = "google"; c.lang = lang; c.preview = tr; return; }
       if (out) return;
       this.events.push({ t: "msg", m: { ...m }, conv: { ...c } });
       if (!quiet && conv.startsWith("w:")) this.events.push({ t: "notify", conv });
       setTimeout(() => {
+        this.statsData.ok += 1;
         Object.assign(m, { state: "done", tr, lang, engine: "google" });
         c.lang = lang; c.preview = tr;
         this.events.push({ t: "upd", m: { ...m }, conv: { ...c } });
@@ -85,7 +92,7 @@
         conversations: [...this.convs.values()].map((c) => ({ ...c })), translator: { chain: this.config.engines, resting: {}, usage: {} }, demo: false };
     }
     async poll() { const e = this.events; this.events = []; return e; }
-    async messages(id) { return (this.msgs.get(id) || []).map((m) => ({ ...m })); }
+    async messages(id) { return (this.msgs.get(id) || []).map((m) => this.view(m)); }
     async search(q) {
       q = (q || "").trim().toLowerCase();
       const out = {};
@@ -136,6 +143,62 @@
     async clear_history() { this.convs.clear(); this.msgs.clear(); return this.get_state(); }
     async open_link() { return true; }
     async focus_wow() { return false; }
+    static tone(text) {
+      if (/jaja|haha/i.test(text)) return { tone: "joking", tone_sure: true };
+      if (/stp|please|por favor/i.test(text)) return { tone: "friendly", tone_sure: false };
+      if (/нужен|falta/i.test(text)) return { tone: "urgent", tone_sure: false };
+      return {};
+    }
+    find(id) { for (const list of this.msgs.values()) { const m = list.find((x) => x.id === id); if (m) return m; } return null; }
+    view(m) { const e = this.marks.get(m.id); return { ...m, pinned: !!(e && e.pinned), tags: e ? e.tags : [] }; }
+    mark(id, change) {
+      const m = this.find(id); if (!m) return false;
+      const c = this.convs.get(m.conv);
+      const e = this.marks.get(id) || { id: "k" + id, msg: id, conv: m.conv, title: c.title, who: m.who, cls: m.cls, out: m.out, text: m.text, tr: m.tr, lang: m.lang, ts: m.ts, pinned: 0, tags: [] };
+      Object.assign(e, change);
+      if (!e.pinned && !e.tags.length) this.marks.delete(id); else this.marks.set(id, e);
+      this.events.push({ t: "upd", m: this.view(m), conv: { ...c } }, { t: "marks" });
+      return true;
+    }
+    async pin_message(id, on) { return this.mark(id, { pinned: on ? now() : 0 }); }
+    async tag_message(id, tags) { return this.mark(id, { tags }); }
+    async saved() { return [...this.marks.values()].map((e) => ({ ...e })).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.ts - a.ts); }
+    async update_saved(key, change) {
+      const e = [...this.marks.values()].find((x) => x.id === key); if (!e) return false;
+      if (change.remove) { this.marks.delete(e.msg); this.events.push({ t: "marks" }); const m = this.find(e.msg); if (m) this.events.push({ t: "upd", m: this.view(m), conv: { ...this.convs.get(m.conv) } }); return true; }
+      return this.mark(e.msg, { ...(change.pinned !== undefined ? { pinned: change.pinned ? now() : 0 } : {}), ...(change.tags ? { tags: change.tags } : {}) });
+    }
+    async compare(id, ids) {
+      const m = this.find(id);
+      await new Promise((r) => setTimeout(r, 500));
+      const alt = { google: m.tr, lingva: m.tr && m.tr.replace(/!/g, "."), mymemory: m.tr && m.tr.toLowerCase() };
+      return { ok: true, id, text: m.text, results: ids.map((e, i) => e === "mymemory" && /loup|wolf/.test(m.text)
+        ? { engine: e, error: "daily limit reached", ms: 140 }
+        : { engine: e, text: alt[e] || m.tr, ms: 180 + 220 * i, cached: e === m.engine, lang: m.lang }) };
+    }
+    async choose_translation(id, text, engine) { const m = this.find(id); Object.assign(m, { tr: text, engine }); this.events.push({ t: "upd", m: this.view(m), conv: { ...this.convs.get(m.conv) } }); return true; }
+    async make_default_engine(e) { this.config.engines = [e, ...this.config.engines.filter((x) => x !== e)]; return true; }
+    async stats(period) {
+      const d = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      const series = period === "day" ? [] : Array.from({ length: period === "week" ? 7 : 30 }, (_, i) => {
+        const recv = Math.round(20 + 18 * Math.sin(i / 2) + (i % 3) * 6); return { day: d((period === "week" ? 6 : 29) - i), recv, ok: Math.round(recv * .8), fail: i % 5 === 0 ? 2 : 0 };
+      });
+      const k = period === "day" ? 1 : series.length;
+      const recv = this.statsData.recv + (k > 1 ? series.reduce((a, x) => a + x.recv, 0) : 0);
+      const ok = this.statsData.ok + (k > 1 ? series.reduce((a, x) => a + x.ok, 0) : 0);
+      return { period, received: recv, translated: ok, failed: k > 1 ? 9 : 0, replies: 3, total_translated: ok + 240,
+        languages: [["es", 4 * k], ["fr", 2 * k], ["de", k], ["ru", k], ["pt", k]],
+        pairs: [["es>" + MINE, 4 * k], ["fr>" + MINE, 2 * k], [MINE + ">es", 2], ["de>" + MINE, k], ["tr>en", 1], ["en>tr", 0]],
+        tr_en: 1, en_tr: 0,
+        engines: [{ id: "google", name: "Google (web)", calls: 6 * k, errors: 0, avg_ms: 310, success: 100, chosen: 1, resting: false },
+          { id: "lingva", name: "Lingva", calls: 2 * k, errors: k > 1 ? 3 : 0, avg_ms: 620, success: k > 1 ? 85 : 100, chosen: 0, resting: false },
+          { id: "mymemory", name: "MyMemory", calls: k, errors: 1, avg_ms: 480, success: k > 1 ? 90 : 0, chosen: 0, resting: true }],
+        avg_ms: 395, series, errors: [{ ts: now() - 300, engine: "mymemory", text: "daily limit reached" }],
+        last_translation: now() - 12, conversations: this.convs.size, pending: 0, status: "connected",
+        chain: ["Google (web)", "Lingva"], resting: [{ name: "MyMemory", seconds: 420, why: "daily limit reached" }],
+        calls_last_minute: 3, calls_per_minute: 40, enabled: true };
+    }
+    async reset_stats() { this.statsData = { recv: 0, ok: 0 }; return this.stats("day"); }
   }
   window.MockApi = MockApi;
 

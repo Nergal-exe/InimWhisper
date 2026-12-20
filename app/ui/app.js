@@ -84,11 +84,13 @@ function applyState(st) {
   S.demo = st.demo;
   S.chain = st.translator.chain;
   S.resting = st.translator.resting;
+  S.localEngines = st.local_engines || [];
   document.documentElement.lang = S.uiLang;
   document.body.dataset.theme = S.cfg.theme || "midnight";
   applyScale(S.cfg);
   if (!S.cfg.channels_tab && S.section === "channels") S.section = "whispers";
   translateStatic();
+  renderFeatureButtons();
 }
 
 function applyScale(cfg) {
@@ -122,6 +124,7 @@ function handleEvent(ev) {
   if (ev.t === "status") { S.status = ev.status; renderStatus(); }
   else if (ev.t === "hello") { S.player = ev.player; S.my = ev.my_language; renderStatus(); renderLangbar(); }
   else if (ev.t === "notify") { playSound(S.cfg.sound); }
+  else if (ev.t === "marks") { renderSaved(); }
   else if (ev.t === "del") {
     S.convs.delete(ev.conv); S.msgs.delete(ev.conv);
     if (S.active === ev.conv) { S.active = null; $("results").hidden = true; }
@@ -301,7 +304,13 @@ async function setContact(id, field, value) {
 
 // ---------------------------------------------------------------- menus
 
-function showMenu(menu, x, y, items) {
+function showMenu(menu, x, y, items, anchor) {
+  // a menu opened from inside a dialog has to be inside it to be seen
+  const dialog = anchor?.closest?.("dialog[open]");
+  if (menu.id === "context-menu") {
+    const home = dialog || document.body;
+    if (menu.parentElement !== home) home.append(menu);
+  }
   menu.replaceChildren();
   for (const it of items) {
     if (it.sep) { menu.append(h("li", { class: "sep", role: "separator" })); continue; }
@@ -317,7 +326,11 @@ function showMenu(menu, x, y, items) {
   menu.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + "px";
   menu.querySelector("button")?.focus();
 }
-function hideMenus() { $("context-menu").hidden = true; $("quick-menu").hidden = true; }
+function hideMenus() {
+  const menu = $("context-menu");
+  menu.hidden = true; $("quick-menu").hidden = true;
+  if (menu.parentElement !== document.body) document.body.append(menu);
+}
 
 // ---------------------------------------------------------------- conversation
 
@@ -426,6 +439,10 @@ function messageNode(m, prev) {
     const bubble = h("div", { class: "bubble" }, h("div", { class: "main", text: m.text }));
     if (m.tr) bubble.append(h("div", { class: "orig" }, h("span", { class: "lang", text: T("youWrote") }), m.tr));
     node.append(bubble);
+    const badges = messageBadges(m);
+    if (badges) node.append(badges);
+    const mine = messageTools(m);
+    if (mine.length) node.append(h("div", { class: "tools" }, mine));
     return node;
   }
   if (m.state === "done" && m.tr) {
@@ -443,8 +460,11 @@ function messageNode(m, prev) {
     h("button", { type: "button", text: T("copy"), onclick: () => S.api.copy(m.tr || m.text) }),
     m.tr ? h("button", { type: "button", text: T("copyOrig"), onclick: () => S.api.copy(m.text) }) : null,
     h("button", { type: "button", text: "⟳", title: T("retranslateWith"), "aria-label": T("retranslateWith"),
-      onclick: (e) => retranslateMenu(m, e) }));
+      onclick: (e) => retranslateMenu(m, e) }),
+    ...messageTools(m));
   if (m.engine) tools.title = T("via", engineName(m.engine));
+  const badges = messageBadges(m);
+  if (badges) node.append(badges);
   node.append(tools);
   return node;
 }
@@ -701,7 +721,8 @@ function renderSettings() {
   const pages = [
     ["general", T("tabGeneral"), pageGeneral], ["engines", T("tabEngines"), pageEngines],
     ["replies", T("tabReplies"), pageReplies], ["alerts", T("tabAlerts"), pageAlerts],
-    ["look", T("tabLook"), pageLook], ["privacy", T("tabPrivacy"), pagePrivacy],
+    ["look", T("tabLook"), pageLook], ["features", T("tabFeatures"), pageFeatures],
+    ["privacy", T("tabPrivacy"), pagePrivacy],
   ];
   const nav = $("settings-nav");
   nav.replaceChildren(...pages.map(([id, label]) => h("button", {
@@ -871,7 +892,9 @@ async function saveSettings() {
   const st = await S.api.save_settings(draft);
   applyState(st);
   $("settings").close();
+  if (S.active) S.msgs.set(S.active, await S.api.messages(S.active));   // features on or off
   renderAll();
+  if ($("panel").open) closePanel();
 }
 
 // ---------------------------------------------------------------- wiring
@@ -879,6 +902,7 @@ async function saveSettings() {
 let draftTimer = null;
 function bindStatic() {
   $("btn-settings").addEventListener("click", () => openSettings());
+  bindFeatures();
   $("settings-save").addEventListener("click", saveSettings);
   $("settings-cancel").addEventListener("click", () => {
     document.body.dataset.theme = S.cfg.theme || "midnight";
@@ -912,7 +936,8 @@ function bindStatic() {
   $("btn-pin").addEventListener("click", () => setContact(S.active, "pinned", !contactCfg(S.active).pinned));
   $("btn-mute").addEventListener("click", () => setContact(S.active, "muted", !contactCfg(S.active).muted));
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".menu") && !e.target.closest("#btn-quick") && !e.target.closest(".tools")) hideMenus();
+    if (!e.target.closest(".menu") && !e.target.closest("#btn-quick") && !e.target.closest(".tools")
+        && !e.target.closest("[data-menu]")) hideMenus();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hideMenus();

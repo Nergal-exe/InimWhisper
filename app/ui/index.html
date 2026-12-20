@@ -16,9 +16,17 @@
   <aside class="side" aria-label="Conversations">
     <header class="side-head">
       <div class="brand"><img class="brand-logo" src="logo.png" alt="" width="34" height="34"><span>InimWhisper</span></div>
+      <div class="side-actions">
+      <button class="icon-btn" id="btn-saved" type="button" data-i18n-title="savedTitle" aria-haspopup="dialog" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21V3Z"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-stats" type="button" data-i18n-title="statsTitle" aria-haspopup="dialog" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h3.5v10H4Zm6.25 0V4h3.5v16h-3.5ZM16.5 20v-7H20v7h-3.5Z"/></svg>
+      </button>
       <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm8.1-2.4.1-1.1-.1-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-1a8 8 0 0 0 1.9 1.1l.4 2.6h4l.4-2.6a8 8 0 0 0 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
       </button>
+      </div>
     </header>
     <div class="search">
       <input id="search" type="search" autocomplete="off" data-i18n-placeholder="search">
@@ -82,8 +90,23 @@
   </form>
 </dialog>
 
+<!-- Saved messages, statistics and engine comparison share this window -->
+<dialog class="settings panel" id="panel" aria-labelledby="panel-title">
+  <div class="settings-inner">
+    <header class="settings-head">
+      <h2 id="panel-title"></h2>
+      <div class="panel-tools" id="panel-tools"></div>
+      <button class="icon-btn" id="panel-close" type="button" data-i18n-title="close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      </button>
+    </header>
+    <div class="panel-body" id="panel-body"></div>
+  </div>
+</dialog>
+
 <script src="i18n.js"></script>
 <script src="mock.js"></script>
+<script src="features.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
