@@ -36,6 +36,7 @@ VERSION = "1.4.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
+WORDS = re.compile(r"[^\W\d_]{2,}")
 NAME_OK = re.compile(r"^[^\s\\/|\"';:,.!?<>()\[\]{}#@$%^&*=+~`]{2,24}$")
 
 QUICK_REPLIES = {
@@ -96,6 +97,7 @@ class Core:
         self.overlay_conv = ""       # conversation open in the addon window
         self.requests: dict = {}     # (id, text) -> time, so a request is answered once
         self.resolve_language()
+        winutil.set_wow_folder(config.get("wow_folder") or "")
         if config.get("quick_replies") is None:
             config["quick_replies"] = QUICK_REPLIES[self.ui_language()]
         self._saver = threading.Thread(target=self._save_loop, daemon=True)
@@ -199,6 +201,10 @@ class Core:
         self.history.update(msg, tone=found if found != "neutral" else "", tone_sure=sure)
 
     def set_status(self, status):
+        if status in ("searching", "nowow", "nostrip", "lost") and not self.demo \
+                and not winutil.screen_access():
+            winutil.ask_screen_access()   # macOS: no Screen Recording permission yet
+            status = "noperm"
         self.status = status
         self.emit("status", status=status)
 
@@ -302,11 +308,35 @@ class Core:
                 self.stats.translation(result.source, self.runtime["my_language"], True)
                 self.set_tone(msg)
                 self.marks.refresh(msg)
-            if result.text and result.source not in ("?", ""):
-                conv = self.history.convs.get(msg["conv"])
-                if conv is not None:
-                    conv["lang"] = result.source
+            conv = self.history.convs.get(msg["conv"])
+            if conv is not None and result.source not in ("?", ""):
+                conv["lang"] = self.conv_language(msg["conv"]) or conv.get("lang") or ""
         self.emit("upd", m=dict(msg), conv=self._conv_summary(msg["conv"]))
+
+    LANG_WINDOW = {"w": (6, 0.6), "g": (12, 0.9)}   # messages looked at, and how fast older ones count less
+
+    def conv_language(self, conv_id):
+        """The language this conversation is written in, for "auto" replies.
+        People often mix languages, so one message doesn't decide it: the last
+        few incoming messages vote, longer and newer ones count more, and lines
+        in my own language count too (then replies go out as typed). In group
+        chats and channels more messages vote, as many people write there."""
+        conv = self.history.find_conv(conv_id, loose=True)
+        if not conv:
+            return ""
+        size, fade = self.LANG_WINDOW["w" if conv["id"].startswith("w:") else "g"]
+        recent = [m for m in self.history.messages(conv["id"])[-40:]
+                  if not m.get("out") and m.get("state") in ("done", "same")
+                  and m.get("lang") in langdetect.LANGUAGES][-size:]
+        votes: dict = {}
+        weight = 1.0
+        for m in reversed(recent):
+            words = len(WORDS.findall(m.get("text") or ""))
+            if not words:
+                continue
+            votes[m["lang"]] = votes.get(m["lang"], 0.0) + min(words, 5) * weight
+            weight *= fade
+        return max(votes, key=votes.get) if votes else ""
 
     # ---- replies --------------------------------------------------------
 
@@ -541,9 +571,9 @@ class Core:
         if lang != "auto":
             return lang if lang in langdetect.LANGUAGES else "en"
         conv = self.history.find_conv(conv_id, loose=True)
-        code = conv.get("lang") if conv else ""
+        code = (self.conv_language(conv_id) or conv.get("lang")) if conv else ""
         if code in langdetect.LANGUAGES:
-            return code
+            return code   # my own language: the reply goes out as typed
         favs = self.config.get("favorite_languages") or []
         return favs[0] if favs else "en"
 
@@ -824,6 +854,7 @@ class Api:
                     core.config[key] = cleaned
         store.save_config(core.config)
         core.resolve_language()
+        winutil.set_wow_folder(core.config.get("wow_folder") or "")
         core.translator.resting.clear()
         core.stats.enabled = bool(core.config.get("feature_stats", True))
         if core.overlay:
@@ -917,6 +948,35 @@ class Api:
 
     def focus_wow(self):
         return winutil.focus_wow()
+
+    def choose_wow_folder(self):
+        """Let the user pick the folder WoW is installed in. Only its path is
+        kept, to recognise the WoW window; nothing in it is read."""
+        win = self._window
+        if win is None:
+            return {"ok": False}
+        try:
+            import webview
+            kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+            start = self._core.config.get("wow_folder") or (
+                "/Applications" if sys.platform == "darwin" else "C:\\Program Files (x86)")
+            chosen = win.create_file_dialog(kind, directory=start if os.path.isdir(start) else "")
+        except Exception as exc:
+            print("folder dialog failed:", exc)
+            return {"ok": False}
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        # "World of Warcraft/_retail_/Interface" picked by mistake: go up to the game folder
+        parts = os.path.normpath(path).split(os.sep)
+        for i, part in enumerate(parts):
+            if part.lower() in ("interface", "wtf") and i > 0:
+                path = os.sep.join(parts[:i - 1]) or path
+                break
+        return {"ok": True, "path": store.clean_value("wow_folder", path) or ""}
+
+    def open_screen_settings(self):
+        return winutil.open_screen_settings()
 
 
 def check_image(path):

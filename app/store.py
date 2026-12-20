@@ -74,6 +74,7 @@ DEFAULT_CONFIG = {
     "glossary": None,        # game words kept as they are; None = the built-in list
     "offline_only": False,
     "game_terms": True,      # keep class, race, spell, zone... names as they are
+    "wow_folder": "",        # where WoW is installed, to recognise its window ("" = find it alone)
     # optional features (Settings > Features)
     "feature_pins": True,     # pin messages
     "feature_tags": True,     # tag messages
@@ -220,6 +221,12 @@ def clean_value(key, value):
                 seen.add(name.lower())
                 out.append({"name": name, "color": color.lower()})
         return out[:MAX_CUSTOM_TAGS]
+    if key == "wow_folder":
+        if not isinstance(value, str):
+            return None
+        value = value.strip()
+        absolute = value.startswith("/") or bool(re.match(r"^[A-Za-z]:[\\/]", value))
+        return value[:400] if value == "" or (value.isprintable() and absolute) else None
     if key in CHOICES:
         return value if value in CHOICES[key] else None
     if isinstance(default, bool):

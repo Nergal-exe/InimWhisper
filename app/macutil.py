@@ -19,9 +19,55 @@ from __future__ import annotations
 import hashlib
 import subprocess
 
-WOW_OWNERS = ("World of Warcraft",)
+import posixpath
+
+WOW_OWNERS = ("World of Warcraft", "WoW")
 WOW_BUNDLES = ("com.blizzard.worldofwarcraft",)
+NOT_WOW = ("Battle.net", "Blizzard")   # the launcher and its helpers
+DEFAULT_FOLDER = "/Applications/World of Warcraft"
 TITLE_BAR = 28   # points
+
+_folder = [""]          # the WoW folder from Settings ("" = the usual place)
+_apps: dict = {}        # process id -> is it WoW? (asked once per process)
+
+
+def set_wow_folder(path: str) -> None:
+    """The folder WoW is installed in (Settings > Connection)."""
+    path = (path or "").strip().rstrip("/")
+    if path != _folder[0]:
+        _folder[0] = path
+        _apps.clear()
+
+
+def _folders():
+    out = [p for p in (_folder[0], DEFAULT_FOLDER) if p]
+    return [posixpath.normpath(posixpath.expanduser(p)).lower() + "/" for p in out]
+
+
+def _app_is_wow(pid: int, owner: str) -> bool:
+    """Is this process WoW? By its name, its bundle id, or where it was started
+    from (an app inside the WoW folder: works for every game version, whatever
+    its app is called). Only the information macOS gives every app."""
+    if pid in _apps:
+        return _apps[pid]
+    found = False
+    if not any(owner.startswith(n) for n in NOT_WOW):
+        if any(owner.startswith(n) for n in WOW_OWNERS):
+            found = True
+        else:
+            try:
+                from AppKit import NSRunningApplication
+                app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+                bundle = str(app.bundleIdentifier() or "").lower() if app else ""
+                where = str(app.bundleURL().path() or "") if app and app.bundleURL() else ""
+                found = (any(bundle.startswith(b) for b in WOW_BUNDLES)
+                         or (where != "" and any(posixpath.normpath(where).lower().startswith(f) for f in _folders())))
+            except Exception:
+                found = False
+    if len(_apps) > 500:
+        _apps.clear()
+    _apps[pid] = found
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -30,27 +76,63 @@ TITLE_BAR = 28   # points
 
 def _wow_window_info():
     """(window id, (x, y, w, h) in screen points) of WoW's main window, or None.
-    Uses only the window list macOS gives every app (owner name and bounds)."""
+    Uses only the window list macOS gives every app (owner and bounds)."""
     try:
         import Quartz
     except ImportError:
         return None
-    options = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+    # every window, not only the ones on this screen: WoW may be full screen in its own Space
+    options = Quartz.kCGWindowListOptionAll | Quartz.kCGWindowListExcludeDesktopElements
     windows = Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []
-    best = None
+    best, best_rank = None, None
     for w in windows:
         owner = str(w.get(Quartz.kCGWindowOwnerName, "") or "")
-        if not any(owner.startswith(name) for name in WOW_OWNERS):
-            continue
-        if int(w.get(Quartz.kCGWindowLayer, 0) or 0) != 0:
+        pid = int(w.get(Quartz.kCGWindowOwnerPID, 0) or 0)
+        if not _app_is_wow(pid, owner):
             continue
         b = w.get(Quartz.kCGWindowBounds) or {}
         rect = (float(b.get("X", 0)), float(b.get("Y", 0)), float(b.get("Width", 0)), float(b.get("Height", 0)))
         if rect[2] < 200 or rect[3] < 150:
             continue   # a splash or a small helper window
-        if best is None or rect[2] * rect[3] > best[1][2] * best[1][3]:
-            best = (int(w.get(Quartz.kCGWindowNumber, 0)), rect)
+        on_screen = bool(w.get(Quartz.kCGWindowIsOnscreen, False))
+        rank = (on_screen, int(w.get(Quartz.kCGWindowLayer, 0) or 0) == 0, rect[2] * rect[3])
+        if best_rank is None or rank > best_rank:
+            best, best_rank = (int(w.get(Quartz.kCGWindowNumber, 0)), rect), rank
     return best
+
+
+def screen_access() -> bool:
+    """May this app see other windows' pixels (Screen Recording permission)?"""
+    try:
+        import Quartz
+        return bool(Quartz.CGPreflightScreenCaptureAccess())
+    except Exception:
+        return True   # older macOS: no such check
+
+
+_asked = [False]
+
+
+def ask_screen_access() -> None:
+    """Show macOS's own Screen Recording prompt once (it also adds the app to
+    the list in System Settings, so the user only has to switch it on)."""
+    if _asked[0]:
+        return
+    _asked[0] = True
+    try:
+        import Quartz
+        Quartz.CGRequestScreenCaptureAccess()
+    except Exception:
+        pass
+
+
+def open_screen_settings() -> bool:
+    """Open System Settings at Privacy > Screen Recording."""
+    try:
+        subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"])
+        return True
+    except Exception:
+        return False
 
 
 def wow_screen_area():
@@ -164,9 +246,10 @@ def _frontmost():
 def _is_wow(app):
     if app is None:
         return False
-    name = str(app.localizedName() or "")
-    bundle = str(app.bundleIdentifier() or "").lower()
-    return any(name.startswith(n) for n in WOW_OWNERS) or bundle in WOW_BUNDLES
+    try:
+        return _app_is_wow(int(app.processIdentifier()), str(app.localizedName() or ""))
+    except Exception:
+        return False
 
 
 def wow_in_front() -> bool:

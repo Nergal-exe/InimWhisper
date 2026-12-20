@@ -10,7 +10,20 @@ from __future__ import annotations
 
 import sys
 
+import os
+
 WOW_TITLES = ("World of Warcraft",)
+WOW_EXES = ("wow.exe", "wowclassic.exe", "wowt.exe", "wowb.exe")
+_folder = [""]      # the WoW folder from Settings ("" = find by title only)
+_pids: dict = {}    # process id -> started from inside the WoW folder?
+
+
+def set_wow_folder(path: str) -> None:
+    """The folder WoW is installed in (Settings > Connection)."""
+    path = (path or "").strip().rstrip("\\/")
+    if path != _folder[0]:
+        _folder[0] = path
+        _pids.clear()
 
 
 def _user32():
@@ -18,8 +31,46 @@ def _user32():
     return ctypes.windll.user32
 
 
+def _exe_path(pid):
+    """Full path of a process's program (what Task Manager shows), or ""."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _in_folder(user32, hwnd):
+    """Was this window's program started from the WoW folder chosen in Settings?"""
+    import ctypes
+    from ctypes import wintypes
+    if not _folder[0]:
+        return False
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    pid = pid.value
+    if pid not in _pids:
+        path = os.path.normcase(os.path.realpath(_exe_path(pid))) if pid else ""
+        root = os.path.normcase(os.path.realpath(_folder[0])) + os.sep
+        if len(_pids) > 500:
+            _pids.clear()
+        _pids[pid] = bool(path) and path.startswith(root) and os.path.basename(path) in WOW_EXES
+    return _pids[pid]
+
+
 def _wow_window():
-    """Handle of the visible WoW window, found by its title only."""
+    """Handle of the visible WoW window: found by its title, or (when a WoW
+    folder is set in Settings) by its program being in that folder."""
     if sys.platform != "win32":
         return None
     import ctypes
@@ -35,7 +86,7 @@ def _wow_window():
         length = user32.GetWindowTextLengthW(hwnd)
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
-        if buf.value in WOW_TITLES:
+        if buf.value in WOW_TITLES or (_folder[0] and _in_folder(user32, hwnd)):
             found.append(hwnd)
             return False
         return True
@@ -260,7 +311,21 @@ def wow_screen_area():
 capture = None   # Windows: the reader uses mss on the WoW window's rectangle
 
 
+def screen_access() -> bool:
+    return True   # Windows has no screen-capture permission
+
+
+def ask_screen_access() -> None:
+    pass
+
+
+def open_screen_settings() -> bool:
+    return False
+
+
 # On a Mac the same names come from macutil.py.
 if sys.platform == "darwin":
-    from macutil import (PROTECTED_PREFIX, capture, copy_text, flash_window, focus_wow,  # noqa: F401,E402
-                         protect, unprotect, windows_language, wow_area, wow_in_front, wow_screen_area)
+    from macutil import (PROTECTED_PREFIX, ask_screen_access, capture, copy_text,  # noqa: F401,E402
+                         flash_window, focus_wow, open_screen_settings, protect, screen_access,
+                         set_wow_folder, unprotect, windows_language, wow_area, wow_in_front,
+                         wow_screen_area)

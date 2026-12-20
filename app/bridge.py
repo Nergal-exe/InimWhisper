@@ -347,6 +347,8 @@ class BridgeReader(threading.Thread):
     """Watches the screen; calls on_payload(obj) for each new line and
     on_status(str) when the connection changes:
     "searching" - the strip hasn't been found yet (or WoW was closed),
+    "nowow"     - no WoW window for a while (closed, or not recognised: the
+                  WoW folder can be set in Settings),
     "connected" - the strip is on screen,
     "idle"      - the strip was found and is now hidden (the addon hides it
                   when there is nothing to send); we keep watching that spot,
@@ -424,6 +426,7 @@ class BridgeReader(threading.Thread):
         recent: list[float] = []
         status = None
         search_since = None
+        missing_since = None
         ever_found = False
 
         def set_status(s):
@@ -438,10 +441,15 @@ class BridgeReader(threading.Thread):
                     area = self.game_area()
                     if area is None:
                         search_since = None
-                    elif search_since is None:
-                        search_since = time.time()
+                        missing_since = missing_since or time.time()
+                    else:
+                        missing_since = None
+                        if search_since is None:
+                            search_since = time.time()
                     if search_since and time.time() - search_since > self.HINT_AFTER_SECONDS:
                         set_status("lost" if ever_found else "nostrip")
+                    elif missing_since and time.time() - missing_since > self.HINT_AFTER_SECONDS:
+                        set_status("nowow")   # no WoW window: closed, or not recognised
                     elif status not in ("lost", "nostrip") or area is None:
                         set_status("searching")
                     lock = self._search(sct, area) if area is not None else None
