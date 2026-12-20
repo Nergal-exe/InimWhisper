@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 'unsafe-eval': pywebview hands results back to the page with eval() on a Mac.
+     Inline scripts stay blocked, so chat text still can't run code. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
 <title>InimWhisper</title>
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
