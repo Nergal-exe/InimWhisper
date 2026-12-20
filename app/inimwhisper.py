@@ -845,7 +845,15 @@ def main():
                   " translated: document.querySelectorAll('.msg.done').length,"
                   " status: document.getElementById('status-text').textContent,"
                   " title: document.getElementById('chat-title').textContent})")
-            print("SELFCHECK", window.evaluate_js(js), flush=True)
+            # run_js runs the code as it is; evaluate_js wraps it in eval(),
+            # which the page's security policy refuses on a Mac
+            try:
+                result = window.run_js(js)
+            except Exception:
+                result = None
+            if not isinstance(result, str) or not result.startswith("{"):
+                result = window.evaluate_js(js)
+            print("SELFCHECK", result, flush=True)
             window.destroy()
         if "--shots" in sys.argv:       # README pictures from the demo: --demo --shots <folder>
             take_shots(window, sys.argv[sys.argv.index("--shots") + 1])
