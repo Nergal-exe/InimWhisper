@@ -27,6 +27,8 @@ ACCENT = "#8fd3ff"
 WIDTH = 300            # at 100% Windows scaling, unless the addon asks for another width
 MIN_WIDTH, MAX_WIDTH = 200, 900
 MIN_HEIGHT = 160
+READY_SECONDS = 180     # a translation nobody pasted goes back to the hint after this
+WAIT_SECONDS = 90       # longer than any engine takes: stop showing "Translating…"
 
 STATES = {   # background, title colour
     "wait": ("#33290f", "#ffd166"),
@@ -277,7 +279,10 @@ class Overlay(threading.Thread):
             self.state_until = 0.0
             if kind == "flash":
                 self.state = ("ready",) + self.state[1:]
-            elif kind in ("sent", "error"):
+                # a reply that never got pasted (the message didn't go out,
+                # say) shouldn't hold the box forever
+                self.state_until = now + READY_SECONDS
+            else:
                 self.state = ("hint", "", "")
             self._render_state()
         self._update_position()
@@ -314,8 +319,10 @@ class Overlay(threading.Thread):
         else:
             self.state = (kind, text, back)
             self.state_until = time.time() + (2.5 if kind == "sent" else 8 if kind == "error" else 0)
-            if kind in ("wait", "hint"):
+            if kind == "hint":
                 self.state_until = 0.0
+            elif kind == "wait":
+                self.state_until = time.time() + WAIT_SECONDS
         self._render_state()
 
     def _beep(self):

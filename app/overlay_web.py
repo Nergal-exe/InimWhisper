@@ -18,6 +18,7 @@ import threading
 import time
 
 import winutil
+import overlay
 from overlay import ACCENT, BG, BORDER, DIM, STATES, TEXT, WIDTH, WORDS, place_box
 
 PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -112,7 +113,8 @@ class WebOverlay(threading.Thread):
                 self._beep()
             else:
                 self.state = (kind, text or "", back or "")
-                self.state_until = 0.0 if kind in ("wait", "hint") else time.time() + (2.5 if kind == "sent" else 8)
+                self.state_until = (0.0 if kind == "hint" else time.time() + (
+                    overlay.WAIT_SECONDS if kind == "wait" else 2.5 if kind == "sent" else 8))
             self.dirty = True
 
     def set_enabled(self, on):
@@ -139,7 +141,11 @@ class WebOverlay(threading.Thread):
                 if self.state_until and time.time() >= self.state_until:
                     kind = self.state[0]
                     self.state_until = 0.0
-                    self.state = ("ready",) + self.state[1:] if kind == "flash" else ("hint", "", "")
+                    if kind == "flash":   # a reply never pasted doesn't hold the box forever
+                        self.state = ("ready",) + self.state[1:]
+                        self.state_until = time.time() + overlay.READY_SECONDS
+                    else:
+                        self.state = ("hint", "", "")
                     self.dirty = True
                 data = self._data() if self.dirty else None
                 self.dirty = False
