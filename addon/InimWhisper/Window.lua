@@ -172,7 +172,7 @@ local TEXT = {
     sCustomTagsNote = "Up to 10, besides Important, Friend, Guild, Trade, Dungeon, Raid, Quest, PvP, Follow up and Ignore.",
     sAppFeatures = "In the desktop app",
     sAppFeaturesNote = "Tone of incoming messages, comparing translation engines and live statistics are in the InimWhisper app. Turn them on or off there: Settings > Features.",
-    pinMsg = "Pin message", unpinMsg = "Unpin message", tagMsg = "Tags…",
+    pinMsg = "Pin message", unpinMsg = "Unpin message", msgPinned = "Message pinned: see Saved (pin button at the top)", msgUnpinned = "Message unpinned", tagMsg = "Tags…",
     saved = "Saved messages", savedAll = "All", savedPinned = "Pinned",
     savedEmpty = "Nothing saved yet. Right-click a message and pick \"Pin message\" or \"Tags…\". Saved messages stay even when their conversation is deleted.",
     removeSaved = "Remove from Saved", openConv = "Open the conversation",
@@ -272,7 +272,7 @@ local TEXT = {
     sCustomTagsNote = "En fazla 10 tane; Önemli, Arkadaş, Lonca, Ticaret, Zindan, Baskın, Görev, PvP, Takip ve Yoksay'a ek olarak.",
     sAppFeatures = "Masaüstü programında",
     sAppFeaturesNote = "Gelen mesajın tonu, çeviri motorlarını karşılaştırma ve canlı istatistikler InimWhisper programında. Oradan açıp kapatılır: Ayarlar > Özellikler.",
-    pinMsg = "Mesajı sabitle", unpinMsg = "Sabitlemeyi kaldır", tagMsg = "Etiketler…",
+    pinMsg = "Mesajı sabitle", unpinMsg = "Sabitlemeyi kaldır", msgPinned = "Mesaj sabitlendi: Kaydedilenler'de (üstteki raptiye)", msgUnpinned = "Sabitleme kaldırıldı", tagMsg = "Etiketler…",
     saved = "Kaydedilen mesajlar", savedAll = "Tümü", savedPinned = "Sabitli",
     savedEmpty = "Henüz kaydedilen yok. Bir mesaja sağ tıkla, \"Mesajı sabitle\" ya da \"Etiketler…\" seç. Kaydedilenler, konuşma silinse de kalır.",
     removeSaved = "Kaydedilenlerden çıkar", openConv = "Konuşmayı aç",
@@ -993,8 +993,8 @@ function W.React(conv, m, key)
 end
 
 function W.OnAddonMessage(prefix, msg, channel, sender)
+  if IW.IsSecret(prefix) or IW.IsSecret(channel) or IW.IsSecret(msg) or IW.IsSecret(sender) then return end
   if prefix ~= PREFIX or channel ~= "WHISPER" or type(msg) ~= "string" or type(sender) ~= "string" then return end
-  if IW.IsSecret(msg) or IW.IsSecret(sender) then return end
   local kind, _, level, cls, race, zone = strsplit("\t", msg)
   local name = IW.ShortName(sender)
   local conv = cdb and cdb.convs["w:" .. name]
@@ -1228,7 +1228,7 @@ end
 
 -- The server said the whisper did not reach anyone.
 function W.OnSystem(msg)
-  if not lastSent or type(msg) ~= "string" then return end
+  if not lastSent or type(msg) ~= "string" or IW.IsSecret(msg) then return end   -- in combat the game hides system lines
   local fmt = ERR_CHAT_PLAYER_NOT_FOUND_S or "No player named '%s' is currently playing."
   local pattern = "^" .. fmt:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("%%s", "(.+)") .. "$"
   local who = msg:match(pattern)
@@ -1847,7 +1847,25 @@ local function AddMyItems(_, root, ctx)
   if root.CreateDivider then pcall(root.CreateDivider, root) end
   if root.CreateTitle then pcall(root.CreateTitle, root, "InimWhisper") end
   for _, item in ipairs(ctx.inimWhisper) do
-    pcall(root.CreateButton, root, item[1], function() item[2]() end)
+    local ok, button = pcall(root.CreateButton, root, item[1], function() item[2]() end)
+    -- the game's menu font has no ş, ğ, İ: draw my items with a font that has them
+    if ok and type(button) == "table" and button.AddInitializer then
+      pcall(button.AddInitializer, button, function(b)
+        local fs = b and b.fontString
+        if fs and fs.GetFont and fs.SetFont then
+          local face, size, flags = fs:GetFont()
+          b.inimFont = b.inimFont or { face, size, flags }
+          fs:SetFont(WESTERN_FACE, size or 12, flags or "")
+        end
+      end)
+      if button.AddResetter then   -- the game reuses menu buttons: give the next one its own font back
+        pcall(button.AddResetter, button, function(b)
+          local old, fs = b and b.inimFont, b and b.fontString
+          if old and old[1] and fs then fs:SetFont(old[1], old[2] or 12, old[3] or "") end
+          if b then b.inimFont = nil end
+        end)
+      end
+    end
   end
 end
 
@@ -2018,7 +2036,7 @@ function W.TagText(e)
   return table.concat(parts, " ")
 end
 
-local PIN_ICON = "|T" .. MEDIA .. "pinned:12:12|t"
+local PIN_ICON = "|T" .. MEDIA .. "pinned:14:14:0:0:64:64:0:64:0:64:255:205:70|t"   -- gold, so it shows
 
 function W.MarkID(conv, m)
   return tostring(m.t or 0) .. ":" .. Hash((conv.key or "") .. "|" .. (m.x or ""))
@@ -2077,6 +2095,7 @@ function W.TogglePin(conv, m)
   local pinned = e.pin and true or false
   Tidy(e)
   Changed(conv.key)
+  Status(L(pinned and "msgPinned" or "msgUnpinned"), "ok")
   return pinned
 end
 
