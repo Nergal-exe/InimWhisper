@@ -1385,14 +1385,18 @@ class MacTests(unittest.TestCase):
         q = types.ModuleType("Quartz")
         for i, name in enumerate(["kCGWindowListOptionOnScreenOnly", "kCGWindowListExcludeDesktopElements",
                                   "kCGNullWindowID", "kCGWindowListOptionIncludingWindow",
-                                  "kCGWindowImageBoundsIgnoreFraming", "kCGWindowImageBestResolution"]):
+                                  "kCGWindowImageBoundsIgnoreFraming", "kCGWindowImageBestResolution",
+                                  "kCGWindowListOptionAll"]):
             setattr(q, name, 1 << i)
         q.kCGWindowOwnerName, q.kCGWindowLayer, q.kCGWindowBounds, q.kCGWindowNumber = "own", "lay", "b", "num"
+        q.kCGWindowOwnerPID, q.kCGWindowIsOnscreen = "pid", "on"
         self.asked = []
-        q.CGWindowListCopyWindowInfo = lambda opt, wid: [
-            {"own": "Finder", "lay": 0, "b": {"X": 0, "Y": 0, "Width": 900, "Height": 900}, "num": 1},
-            {"own": "World of Warcraft", "lay": 0, "b": {"X": 100, "Y": 50, "Width": 800, "Height": 600},
-             "num": 77}]
+        self.windows = [
+            {"own": "Finder", "pid": 5, "on": True, "lay": 0, "b": {"X": 0, "Y": 0, "Width": 900, "Height": 900}, "num": 1},
+            {"own": "Battle.net", "pid": 6, "on": True, "lay": 0, "b": {"X": 0, "Y": 0, "Width": 1000, "Height": 900}, "num": 2},
+            {"own": "World of Warcraft", "pid": 7, "on": True, "lay": 0,
+             "b": {"X": 100, "Y": 50, "Width": 800, "Height": 600}, "num": 77}]
+        q.CGWindowListCopyWindowInfo = lambda opt, wid: list(self.windows)
         q.CGRectMake = lambda x, y, w, h: (x, y, w, h)
 
         class Img:
@@ -1424,6 +1428,37 @@ class MacTests(unittest.TestCase):
                 sys.modules.pop(k, None)
             else:
                 sys.modules[k] = v
+
+    def test_wow_found_by_folder_and_other_spaces(self):
+        import types
+        mac = self.mac
+        # a game app with another name: recognised because it runs from the WoW folder
+        self.windows = [
+            {"own": "Finder", "pid": 5, "on": True, "lay": 0, "b": {"X": 0, "Y": 0, "Width": 900, "Height": 900}, "num": 1},
+            {"own": "Forever", "pid": 9, "on": False, "lay": 0,
+             "b": {"X": 0, "Y": 0, "Width": 1440, "Height": 900}, "num": 88}]
+        paths = {5: "/System/Library/CoreServices/Finder.app",
+                 9: "/Games/WoW/_forever_/World of Warcraft Forever.app"}
+
+        class App:
+            def __init__(self, pid):
+                self.pid = pid
+            def bundleIdentifier(self):
+                return "com.apple.finder" if self.pid == 5 else "com.example.game"
+            def bundleURL(self):
+                return types.SimpleNamespace(path=lambda: paths[self.pid])
+        appkit = types.ModuleType("AppKit")
+        appkit.NSRunningApplication = types.SimpleNamespace(
+            runningApplicationWithProcessIdentifier_=lambda pid: App(pid))
+        sys.modules["AppKit"] = appkit
+        try:
+            self.assertIsNone(mac._wow_window_info())         # not in the usual folder
+            mac.set_wow_folder("/Games/WoW/")
+            self.assertEqual(mac._wow_window_info()[0], 88)    # full screen in another Space too
+            mac.set_wow_folder("")
+            self.assertIsNone(mac._wow_window_info())
+        finally:
+            sys.modules.pop("AppKit", None)
 
     def test_window_capture_and_keychain(self):
         mac = self.mac
@@ -1624,9 +1659,6 @@ class SimulatorTests(unittest.TestCase):
             line for line in out.splitlines() if "Lua Error" in line or "Lua error" in line))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def stats_day():
     import stats
@@ -1824,3 +1856,63 @@ class MarksTests(unittest.TestCase):
         t.chain = lambda: [Fake()]
         t.incoming("hello world")
         self.assertEqual([(a[0], a[1]) for a in seen], [("google", True)])
+
+
+class MixedLanguageTests(unittest.TestCase):
+    """Chats where people mix languages: one line doesn't change the reply language."""
+
+    def make_core(self):
+        import store
+        tmp = tempfile.mkdtemp()
+        store.CONFIG_PATH = os.path.join(tmp, "config.json")
+        store.HISTORY_PATH = os.path.join(tmp, "history.json")
+        import inimwhisper
+        config = store.load_config()
+        config["engines"] = []
+        config["my_language"] = "tr"
+        return inimwhisper.Core(config)
+
+    def say(self, core, who, text, lang, chat="whisper"):
+        replies = {"tr": None}
+        core.translator.incoming = lambda *a, **k: engines.Result(replies.get(lang, f"<{lang}> {text}"), lang, "google")
+        core.on_payload(bridge.parse_payload(f"M\t{chat}\tWhisper\t\t{who}\t\t\t{text}"))
+        core.pool.shutdown(wait=True)
+        import inimwhisper
+        core.pool = inimwhisper.ThreadPoolExecutor(max_workers=2)
+
+    def test_reply_language_follows_the_conversation(self):
+        core = self.make_core()
+        self.say(core, "Pedro", "hello, are you coming to the dungeon", "en")
+        self.say(core, "Pedro", "we need a tank for this run", "en")
+        self.assertEqual(core.request_target("w:Pedro", "auto"), "en")
+        self.say(core, "Pedro", "danke", "de")                         # one short German word
+        self.assertEqual(core.request_target("w:Pedro", "auto"), "en")
+        self.say(core, "Pedro", "tamam geliyorum birazdan orada olurum", "tr")
+        self.say(core, "Pedro", "sen de gel hemen başlıyoruz", "tr")
+        self.assertEqual(core.request_target("w:Pedro", "auto"), "tr")  # now he writes my language
+        self.assertEqual(core.history.convs["w:Pedro"]["lang"], "tr")
+        self.assertEqual(core.request_target("w:Pedro", "fr"), "fr")    # a language picked by hand wins
+
+    def test_wow_folder_setting(self):
+        import store
+        self.assertEqual(store.clean_value("wow_folder", ""), "")
+        self.assertEqual(store.clean_value("wow_folder", "/Applications/World of Warcraft"),
+                         "/Applications/World of Warcraft")
+        self.assertIsNone(store.clean_value("wow_folder", "relative/path"))
+        self.assertIsNone(store.clean_value("wow_folder", 5))
+
+    def test_no_wow_window_says_so(self):
+        seen = []
+        reader = bridge.BridgeReader(lambda o: None, seen.append, game_area=lambda: None,
+                                     capture=type("C", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: False})())
+        reader.HINT_AFTER_SECONDS = 0.05
+        reader.SEARCH_SECONDS = 0.02
+        reader.start()
+        time.sleep(0.3)
+        reader.stop()
+        reader.join(1)
+        self.assertEqual(seen[:2], ["searching", "nowow"])
+
+
+if __name__ == "__main__":
+    unittest.main()
