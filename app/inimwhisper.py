@@ -453,13 +453,27 @@ class Api:
         self._trusted = False
         window.events.before_load += self._check_page
 
+    @staticmethod
+    def _page_url(win):
+        """The address of the page now loading in the window."""
+        gui = getattr(win, "gui", None)
+        if gui is None:
+            return win.get_current_url()
+        if sys.platform == "darwin":
+            # On a Mac this check runs on the main thread, and the backend's
+            # get_current_url() waits for the main thread: it would never
+            # return, and the page would never load. Read it here instead.
+            view = gui.BrowserView.instances.get(win.uid)
+            return str(view.webview.URL()) if view else ""
+        # ask the backend directly: window.get_current_url() waits for the
+        # "loaded" event, which only comes after this check
+        return gui.get_current_url(win.uid)
+
     def _check_page(self):
         """Runs before pywebview hands the API to a newly loaded page."""
         win = self._window
         try:
-            # ask the backend directly: window.get_current_url() waits for the
-            # "loaded" event, which only comes after this check
-            url = win.gui.get_current_url(win.uid) if getattr(win, "gui", None) else win.get_current_url()
+            url = self._page_url(win)
         except Exception:
             url = ""
         url = (url or "").split("#")[0].split("?")[0]
