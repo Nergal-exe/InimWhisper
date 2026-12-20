@@ -878,6 +878,12 @@ class AddonWindowTests(unittest.TestCase):
         self.assertEqual(" ".join(pieces), long_text)
         self.assertTrue(self.W.SendText(long_text))
         self.assertEqual([row[0] for row in self.sent()], pieces)
+        # in combat or when dead the game may hand over the line as a secret: leave it alone
+        line = "No player named 'Pedro-Realm' is currently playing."
+        self.lua.globals().issecretvalue = self.lua.eval("function(line) return function(v) return v == line end end")(line)
+        self.W.OnSystem(line)
+        self.assertIsNone(self.g.InimWhisperCharDB.convs["w:Pedro"].offlineAt)
+        self.lua.globals().issecretvalue = None
         # the server says Pedro is offline: a warning, and nothing breaks
         self.W.OnSystem("No player named 'Pedro-Realm' is currently playing.")
         self.assertIsNotNone(self.g.InimWhisperCharDB.convs["w:Pedro"].offlineAt)
@@ -1912,6 +1918,50 @@ class MixedLanguageTests(unittest.TestCase):
         reader.stop()
         reader.join(1)
         self.assertEqual(seen[:2], ["searching", "nowow"])
+
+
+class MacFixTests(unittest.TestCase):
+    """1.4.1: wide-colour Mac screens, the secret system lines, engine labels."""
+
+    def test_strip_read_through_display_p3(self):
+        blocks = bridge.encode(9, "M\twhisper\tWhisper\t\tPedro\tMAGE\t\thola qué tal, çğüş")
+        img = bridge.render(blocks, 3.0, size=(400, 120))
+        # what a Mac with a P3 screen hands over: sRGB content written as P3 numbers
+        p3 = bridge.convert(img.reshape(-1, 3).astype(np.int16), bridge._SRGB_TO_P3)
+        p3 = p3.reshape(img.shape).clip(0, 255).astype(np.uint8)
+        self.assertGreater(int(p3[21, 24, 0]), 80)          # green isn't pure green any more
+        found = bridge.find_grid(p3)
+        self.assertIsNotNone(found)
+        self.assertEqual(bridge.decode(p3, *found)[0], 9)
+        self.assertEqual(bridge.decode(img, *bridge.find_grid(img))[0], 9)   # plain sRGB still works
+
+    def test_engine_label_and_connection_check(self):
+        import store
+        tmp = tempfile.mkdtemp()
+        store.CONFIG_PATH = os.path.join(tmp, "config.json")
+        store.HISTORY_PATH = os.path.join(tmp, "history.json")
+        import inimwhisper
+        config = store.load_config()
+        config["engines"] = []
+        core = inimwhisper.Core(config)
+        self.assertEqual(core.engine_label("google"), engines.ENGINES["google"].name)
+        self.assertIn("gemini-flash-lite-latest", core.engine_label("gemini"))
+        config["engine_settings"]["gemini"] = {"model": "gemini-2.5-pro"}
+        self.assertTrue(core.engine_label("gemini").endswith("· gemini-2.5-pro"))
+        api = inimwhisper.Api(core)
+        import winutil
+        old_area, old_home = winutil.wow_area, os.environ.get("USERPROFILE")
+        winutil.wow_area = lambda: None
+        os.environ["USERPROFILE"] = tmp
+        try:
+            report = api.check_connection()
+        finally:
+            winutil.wow_area = old_area
+            if old_home is not None:
+                os.environ["USERPROFILE"] = old_home
+        self.assertIsNone(report["wow_window"])
+        self.assertTrue(os.path.exists(report["report_file"]))
+        self.assertTrue(report["report_file"].startswith(tmp))
 
 
 if __name__ == "__main__":
