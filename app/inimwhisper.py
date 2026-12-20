@@ -793,6 +793,16 @@ def main():
 
     config = store.load_config()
     core = Core(config, demo="--demo" in sys.argv)
+    api = Api(core)
+    size = config.get("window") or {}
+    # the app's own window first: pywebview treats the first window as the main one
+    window = webview.create_window(
+        APP_TITLE, url=os.path.join(store.RESOURCES, "ui", "index.html"), js_api=api,
+        width=int(size.get("width", 980)), height=int(size.get("height", 640)),
+        min_size=(560, 380), on_top=bool(config.get("always_on_top")),
+        background_color="#0e1016", text_select=True,
+    )
+    api._attach(window)
     if sys.platform == "darwin":   # Tk can't run beside the app's window there: a second web window
         import overlay_web
         core.overlay = overlay_web.WebOverlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
@@ -801,15 +811,6 @@ def main():
         core.overlay = overlay.Overlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
     core.overlay.enabled = bool(config.get("overlay", True))
     core.overlay.start()
-    api = Api(core)
-    size = config.get("window") or {}
-    window = webview.create_window(
-        APP_TITLE, url=os.path.join(store.RESOURCES, "ui", "index.html"), js_api=api,
-        width=int(size.get("width", 980)), height=int(size.get("height", 640)),
-        min_size=(560, 380), on_top=bool(config.get("always_on_top")),
-        background_color="#0e1016", text_select=True,
-    )
-    api._attach(window)
 
     def on_resized(width, height):
         config["window"] = {"width": int(width), "height": int(height)}

@@ -85,7 +85,10 @@ class WebOverlay(threading.Thread):
 
     def create_window(self, webview):
         self.window = webview.create_window(
-            "InimWhisper ·", html=PAGE, width=WIDTH, height=300, x=-20000, y=-20000,
+            # no x/y: on a Mac a window placed off every screen has no screen,
+            # and pywebview's "moved" handler fails on that at start-up. It
+            # starts hidden anyway and is moved next to WoW before it shows.
+            "InimWhisper ·", html=PAGE, width=WIDTH, height=300,
             frameless=True, on_top=True, focus=False, hidden=True, resizable=False,
             background_color=BG, easy_drag=False)
         self.window.events.loaded += lambda: self.loaded.set()
@@ -122,6 +125,13 @@ class WebOverlay(threading.Thread):
 
     def stop(self):
         self.stopped.set()
+        # with the app's window closing, this one must go too, or the app
+        # keeps running with only a hidden window left
+        if self.window is not None:
+            try:
+                self.window.destroy()
+            except Exception:
+                pass
 
     # ---- the box's own thread -----------------------------------------
 
