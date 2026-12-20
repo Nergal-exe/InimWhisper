@@ -163,6 +163,7 @@ class WindowCapture:
         self.bounds = None       # (x, y, w, h) in points
         self.scale = 1.0
         self.monitors = [{"left": 0, "top": 0, "width": 0, "height": 0}]
+        self.last_format = {}
 
     def __enter__(self):
         return self
@@ -212,11 +213,47 @@ class WindowCapture:
         img = self._image((x + region["left"] / s, y + region["top"] / s, region["width"] / s, region["height"] / s))
         if img is None:
             raise OSError("no picture (Screen Recording permission?)")
+        self.last_format = _describe(img)
+        img = _as_srgb_bgra(img)
         width, height = Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
         row = Quartz.CGImageGetBytesPerRow(img)
         data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(img))
         arr = np.frombuffer(bytes(data), dtype=np.uint8).reshape(height, row // 4, 4)[:, :width]
-        return arr   # macOS gives 32-bit little-endian premultiplied-first pixels: B, G, R, A
+        return arr   # 32-bit little-endian premultiplied-first pixels: B, G, R, A
+
+
+def _describe(img):
+    """The picture's pixel format and colour space, for the connection check."""
+    try:
+        import Quartz
+        space = Quartz.CGImageGetColorSpace(img)
+        name = Quartz.CGColorSpaceCopyName(space) if space is not None else None
+        return {"bits_per_pixel": int(Quartz.CGImageGetBitsPerPixel(img)),
+                "bits_per_component": int(Quartz.CGImageGetBitsPerComponent(img)),
+                "bitmap_info": int(Quartz.CGImageGetBitmapInfo(img)),
+                "color_space": str(name or "")}
+    except Exception:
+        return {}
+
+
+def _as_srgb_bgra(img):
+    """The picture redrawn as plain 8-bit BGRA sRGB pixels. Screens with
+    wide colour (P3) or extra brightness (XDR) can hand over 16-bit or float
+    pixels in another colour space; this turns them into what WoW drew."""
+    try:
+        import Quartz
+        w, h = Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
+        space = Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB)
+        ctx = Quartz.CGBitmapContextCreate(
+            None, w, h, 8, w * 4, space,
+            Quartz.kCGImageAlphaPremultipliedFirst | Quartz.kCGBitmapByteOrder32Little)
+        if ctx is None:
+            return img
+        Quartz.CGContextSetInterpolationQuality(ctx, Quartz.kCGInterpolationNone)
+        Quartz.CGContextDrawImage(ctx, Quartz.CGRectMake(0, 0, w, h), img)
+        return Quartz.CGBitmapContextCreateImage(ctx) or img
+    except Exception:
+        return img
 
 
 _capture = None

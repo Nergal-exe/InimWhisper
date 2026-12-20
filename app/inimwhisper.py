@@ -32,7 +32,7 @@ import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -565,6 +565,15 @@ class Core:
             self.push_overlay()
         return True
 
+    def engine_label(self, engine_id):
+        """"Gemini · gemini-2.5-flash": the engine that translated, and its model."""
+        en = engines.ENGINES.get(engine_id)
+        if not en:
+            return engine_id
+        settings = (self.config.get("engine_settings") or {}).get(engine_id) or {}
+        model = str(settings.get("model") or (getattr(en, "defaults", None) or {}).get("model") or "").strip()
+        return f"{en.name} · {model}" if model else en.name
+
     def request_target(self, conv_id, lang):
         """The language to translate a reply into: the one chosen in the addon
         window, or (auto) the one this person writes in."""
@@ -599,10 +608,12 @@ class Core:
             elif m.get("state") in ("same", "off", "error"):
                 lines.append(("plain", m["text"], stamp, who, colour))
         auto = "oto" if self.ui_language() == "tr" else "auto"
+        used = next((m.get("engine") for m in reversed(self.history.messages(conv_id)[-50:])
+                     if m.get("engine") and m.get("tr")), "")
         self.overlay.set_conversation({
             "title": conv.get("title") or conv_id[2:],
             "color": BNET_COLOR if conv.get("bnet") else CLASS_COLORS.get(conv.get("cls", ""), ""),
-            "lang": f"{auto}: {target.upper()}",
+            "lang": f"{auto}: {target.upper()}" + (f" · {self.engine_label(used)}" if used else ""),
             "lines": lines,
         })
 
@@ -977,6 +988,73 @@ class Api:
 
     def open_screen_settings(self):
         return winutil.open_screen_settings()
+
+    def check_connection(self):
+        """Look at the WoW window once and say what was seen: is the window
+        there, can its pixels be read, is the strip in the bottom-left corner.
+        Saves that corner of the WoW window (only of the WoW window) as a
+        picture next to a short report, so a problem can be shown to others."""
+        import platform
+        core = self._core
+        report = {"app": VERSION, "system": platform.platform(), "status": core.status,
+                  "screen_access": bool(winutil.screen_access()),
+                  "wow_folder": core.config.get("wow_folder") or ""}
+        if sys.platform == "darwin":
+            report["macos"] = platform.mac_ver()[0]
+        try:
+            area = winutil.wow_area()
+        except Exception as exc:
+            area, report["error"] = None, repr(exc)[:200]
+        report["wow_window"] = list(area) if isinstance(area, tuple) else area
+        if not isinstance(area, tuple):
+            return self._save_check(report, None)
+        left, top, right, bottom = area
+        w, h = right - left, bottom - top
+        region = {"left": int(left), "top": int(top + h * 0.55), "width": int(w * 0.45), "height": int(h * 0.45)}
+        try:
+            import numpy as np
+            if callable(winutil.capture):
+                source = winutil.capture()
+                shot = np.asarray(source.grab(region))
+                report["capture_format"] = getattr(source, "last_format", {})
+            else:
+                import mss
+                with mss.mss() as sct:
+                    shot = np.asarray(sct.grab(region))
+            rgb = shot[:, :, [2, 1, 0]]
+            report["picture"] = {"size": [int(rgb.shape[1]), int(rgb.shape[0])],
+                                 "brightness": round(float(rgb.mean()), 1)}
+            found = bridge.find_grid(rgb)
+            report["strip_found"] = bool(found)
+            if found:
+                report["strip"] = [round(float(v), 2) for v in found]
+                report["strip_read"] = bridge.decode(rgb, *found) is not None
+            else:
+                magenta, green = bridge._masks(rgb)
+                report["marker_pixels"] = {"magenta": int(magenta.sum()), "green": int(green.sum())}
+        except Exception as exc:
+            rgb, report["capture_error"] = None, repr(exc)[:300]
+        return self._save_check(report, rgb)
+
+    @staticmethod
+    def _save_check(report, rgb):
+        import json
+        folder = os.path.join(os.path.expanduser("~"), "Documents", "InimWhisper")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if rgb is not None:
+                import numpy as np
+                from PIL import Image
+                Image.fromarray(np.ascontiguousarray(rgb).astype("uint8")).save(
+                    os.path.join(folder, "connection-check.png"))
+                report["picture_file"] = os.path.join(folder, "connection-check.png")
+            path = os.path.join(folder, "connection-check.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(report, f, indent=2, ensure_ascii=False)
+            report["report_file"] = path
+        except Exception as exc:
+            report["save_error"] = repr(exc)[:200]
+        return report
 
 
 def check_image(path):

@@ -45,7 +45,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_KEYED_OPENER = urllib.request.build_opener(_NoRedirect)
+def _ssl_context():
+    """HTTPS certificates. Python on a Mac doesn't use the system's own list,
+    so the app brings Mozilla's list (certifi) and uses it when it's there."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+_SSL = _ssl_context()
+_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_SSL))
+_KEYED_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_SSL))
 
 
 class EngineError(Exception):
@@ -86,7 +99,7 @@ def http_json(url, data=None, headers=None, timeout=12, method=None):
         data = data.encode()
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     keyed = any(h.lower() in AUTH_HEADERS for h in headers)
-    opener = _KEYED_OPENER.open if keyed else urllib.request.urlopen
+    opener = _KEYED_OPENER.open if keyed else _OPENER.open
     try:
         with opener(req, timeout=timeout) as resp:
             raw = resp.read(MAX_RESPONSE_BYTES + 1)

@@ -110,8 +110,10 @@ def _masks(img):
     r = img[:, :, 0].astype(np.int16)
     g = img[:, :, 1].astype(np.int16)
     b = img[:, :, 2].astype(np.int16)
-    magenta = (r > 190) & (g < 80) & (b > 190)
-    green = (g > 190) & (r < 80) & (b < 80)
+    # loose enough for a Mac's wide-gamut screen, where pure green comes out as
+    # about (117, 251, 63) and magenta as (234, 51, 246)
+    magenta = (r > 180) & (b > 180) & (g < 110) & (np.minimum(r, b) - g > 110)
+    green = (g > 180) & (r < 150) & (b < 130) & (g - np.maximum(r, b) > 90)
     return magenta, green
 
 
@@ -195,16 +197,52 @@ def _calibration_ok(values):
     return cal[15] - cal[0] > 100 and bool(np.all(np.diff(cal) >= -6))
 
 
+# Colour spaces. A Mac with a wide-gamut screen may hand over the WoW window's
+# pixels converted between sRGB and Display P3; grey stays grey, but the
+# coloured data blocks move a little. The checksum tells which one is right.
+_P3_TO_SRGB = np.array([[1.2249, -0.2247, 0.0], [-0.0420, 1.0419, 0.0], [-0.0197, -0.0786, 1.0979]])
+_SRGB_TO_P3 = np.linalg.inv(_P3_TO_SRGB)
+_SPACES = [None, _P3_TO_SRGB, _SRGB_TO_P3]
+_last_space = [0]
+
+
+def _to_linear(v):
+    v = np.clip(v / 255.0, 0, 1)
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _from_linear(v):
+    v = np.clip(v, 0, 1)
+    return 255.0 * np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+def convert(values, matrix):
+    """Block colours moved from one colour space to another (see _SPACES)."""
+    if matrix is None:
+        return values
+    return np.rint(_from_linear(_to_linear(values.astype(float)) @ matrix.T)).astype(np.int16)
+
+
 def decode_values(values):
     """Decode sampled block colours -> (seq, text) or None."""
     if values is None:
         return None
     f = values[0:4]
-    if not (f[0, 0] > 190 and f[0, 1] < 80 and f[1, 1] > 190 and f[1, 0] < 80
-            and f[2, 0] > 190 and f[3, 1] > 190):
+    mag, grn = _masks(f[None])
+    if not (mag[0, 0] and grn[0, 1] and mag[0, 2] and grn[0, 3]):
         return None
     if not _calibration_ok(values):
         return None
+    first = _last_space[0]
+    for i in [first] + [k for k in range(len(_SPACES)) if k != first]:
+        result = _decode(convert(values, _SPACES[i]))
+        if result:
+            _last_space[0] = i
+            return result
+    return None
+
+
+def _decode(values):
     cal = values[4:20]
     diff = np.abs(values[:, :, None] - cal.T[None, :, :])
     nib = diff.argmin(axis=2)
