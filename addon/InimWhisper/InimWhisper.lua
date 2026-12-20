@@ -13,7 +13,7 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.3.1"
+local VERSION = "1.4.0"
 local BLOCK_PIXELS = 3     -- size of one block on screen, in real pixels
 local HOLD_SECONDS = 0.15  -- how long each line stays on screen
 local HELLO_SECONDS = 20   -- re-announce ourselves when chat is quiet
@@ -73,6 +73,8 @@ local TEXT = {
     help = {
       "/iw w - open or close the InimWhisper window (whispers and Battle.net, reply in any language)",
       "/iw find <text> - open the window and search names and messages",
+      "/iw settings - open the settings window (/iw settings features: straight to Features)",
+      "/iw saved - pinned and tagged messages",
       "/iw on / off - turn sending to the app on or off",
       "/iw test - send sample messages to the app",
       "/iw gloss - slang hints on or off",
@@ -105,6 +107,8 @@ local TEXT = {
     help = {
       "/iw w - InimWhisper penceresini aç/kapat (fısıltılar ve Battle.net, her dilde yanıt)",
       "/iw find <metin> - pencereyi aç, isimlerde ve mesajlarda ara",
+      "/iw ayarlar - ayarlar penceresini aç (/iw ayarlar features: doğrudan Özellikler)",
+      "/iw kaydedilenler - sabitlenen ve etiketlenen mesajlar",
       "/iw on / off - uygulamaya gönderimi aç/kapat",
       "/iw test - uygulamaya örnek mesajlar gönder",
       "/iw gloss - argo ipuçlarını aç/kapat",
@@ -482,6 +486,11 @@ SlashCmdList.INIMWHISPER = function(input)
   cmd = (cmd or ""):lower()
   if (cmd == "w" or cmd == "window") and InimWhisperWindow then
     InimWhisperWindow.Toggle()
+  elseif (cmd == "settings" or cmd == "ayarlar" or cmd == "options") and InimWhisperWindow then
+    InimWhisperWindow.ToggleSettings(rest ~= "" and rest:lower() or nil)
+  elseif (cmd == "saved" or cmd == "kaydedilenler" or cmd == "pins") and InimWhisperWindow then
+    InimWhisperWindow.Show()
+    InimWhisperWindow.ToggleSaved()
   elseif (cmd == "find" or cmd == "ara") and InimWhisperWindow then
     InimWhisperWindow.Show()
     InimWhisperWindow.Search(rest)

@@ -4,7 +4,7 @@
 ## Notes-trTR: Her dildeki sohbeti ücretsiz InimWhisper masaüstü uygulamasıyla okuyun ve yanıtlayın. /iw w mesaj penceresini açar. Spam filtresi, engel listesi ve argo ipuçları tek başına da çalışır.
 ## IconTexture: Interface\AddOns\InimWhisper\logo
 ## Author: InimWhisper
-## Version: 1.3.1
+## Version: 1.4.0
 ## SavedVariables: InimWhisperDB
 ## SavedVariablesPerCharacter: InimWhisperCharDB
 

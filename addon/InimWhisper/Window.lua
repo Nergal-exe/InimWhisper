@@ -163,6 +163,21 @@ local TEXT = {
     now = "now", agoM = "%dm", agoH = "%dh", agoD = "%dd",
     quickList = { "On my way!", "One minute, please.", "Thanks!", "I'm busy right now, I'll write later.",
       "OK", "Can you invite me?", "Sorry, not now." },
+    catLook = "Look", catLang = "Language", catBox = "Translation box", catNotify = "Notifications",
+    catChat = "Chat", catReplies = "Quick replies", catFeatures = "Features", catBlock = "Blocking",
+    sFeaturesIntro = "Optional extras. Turning one off only hides it: your pins and tags stay saved.",
+    sPins = "Message pinning: keep important messages in Saved",
+    sTags = "Message tags: label messages and filter by label",
+    sCustomTags = "Your own tags (separate with ;)",
+    sCustomTagsNote = "Up to 10, besides Important, Friend, Guild, Trade, Dungeon, Raid, Quest, PvP, Follow up and Ignore.",
+    sAppFeatures = "In the desktop app",
+    sAppFeaturesNote = "Tone of incoming messages, comparing translation engines and live statistics are in the InimWhisper app. Turn them on or off there: Settings > Features.",
+    pinMsg = "Pin message", unpinMsg = "Unpin message", tagMsg = "Tags…",
+    saved = "Saved messages", savedAll = "All", savedPinned = "Pinned",
+    savedEmpty = "Nothing saved yet. Right-click a message and pick \"Pin message\" or \"Tags…\". Saved messages stay even when their conversation is deleted.",
+    removeSaved = "Remove from Saved", openConv = "Open the conversation",
+    t_important = "Important", t_friend = "Friend", t_guild = "Guild", t_trade = "Trade", t_dungeon = "Dungeon",
+    t_raid = "Raid", t_quest = "Quest", t_pvp = "PvP", t_followup = "Follow up", t_ignore = "Ignore",
   },
   tr = {
     placeholder = "Kendi dilinde yaz · Enter çevirir",
@@ -248,6 +263,21 @@ local TEXT = {
     now = "şimdi", agoM = "%ddk", agoH = "%dsa", agoD = "%dg",
     quickList = { "Geliyorum!", "Bir dakika lütfen.", "Teşekkürler!", "Şu an meşgulüm, sonra yazarım.",
       "Tamam", "Davet eder misin?", "Kusura bakma, şu an olmaz." },
+    catLook = "Görünüm", catLang = "Dil", catBox = "Çeviri kutusu", catNotify = "Bildirimler",
+    catChat = "Sohbet", catReplies = "Hazır yanıtlar", catFeatures = "Özellikler", catBlock = "Engelleme",
+    sFeaturesIntro = "İsteğe bağlı ekler. Kapatmak yalnızca gizler: sabitlediğin ve etiketlediğin mesajlar silinmez.",
+    sPins = "Mesaj sabitleme: önemli mesajlar Kaydedilenler'de dursun",
+    sTags = "Mesaj etiketleri: mesajlara etiket ver, etikete göre süz",
+    sCustomTags = "Kendi etiketlerin (; ile ayır)",
+    sCustomTagsNote = "En fazla 10 tane; Önemli, Arkadaş, Lonca, Ticaret, Zindan, Baskın, Görev, PvP, Takip ve Yoksay'a ek olarak.",
+    sAppFeatures = "Masaüstü programında",
+    sAppFeaturesNote = "Gelen mesajın tonu, çeviri motorlarını karşılaştırma ve canlı istatistikler InimWhisper programında. Oradan açıp kapatılır: Ayarlar > Özellikler.",
+    pinMsg = "Mesajı sabitle", unpinMsg = "Sabitlemeyi kaldır", tagMsg = "Etiketler…",
+    saved = "Kaydedilen mesajlar", savedAll = "Tümü", savedPinned = "Sabitli",
+    savedEmpty = "Henüz kaydedilen yok. Bir mesaja sağ tıkla, \"Mesajı sabitle\" ya da \"Etiketler…\" seç. Kaydedilenler, konuşma silinse de kalır.",
+    removeSaved = "Kaydedilenlerden çıkar", openConv = "Konuşmayı aç",
+    t_important = "Önemli", t_friend = "Arkadaş", t_guild = "Lonca", t_trade = "Ticaret", t_dungeon = "Zindan",
+    t_raid = "Baskın", t_quest = "Görev", t_pvp = "PvP", t_followup = "Takip", t_ignore = "Yoksay",
   },
 }
 
@@ -1922,6 +1952,227 @@ function W.SetBlocked(name, on)
   W.Refresh()
 end
 
+------------------------------------------------------------------------
+-- Pinned and tagged messages ("Saved")
+------------------------------------------------------------------------
+-- A pinned or tagged message is copied into cdb.marks, so it stays when its
+-- conversation is trimmed, deleted or cleared. The message itself only
+-- carries the mark's id (m.mk).
+
+local TAGS = {
+  { "important", "ff6b6b" }, { "friend", "5fd38d" }, { "guild", "40d27a" }, { "trade", "ffcf5a" },
+  { "dungeon", "5fb8ff" }, { "raid", "ff9a52" }, { "quest", "f2e15c" }, { "pvp", "c98bff" },
+  { "followup", "8fd3ff" }, { "ignore", "8a8f99" },
+}
+local TAG_PALETTE = { "e88bd1", "7fe0d0", "f5a97f", "a3be8c", "b48ead", "88c0d0", "ebcb8b" }
+local MAX_CUSTOM_TAGS = 10
+local MAX_MARKS = 500
+
+local function PinsOn() return cdb and cdb.featPins ~= false end
+local function TagsOn() return cdb and cdb.featTags ~= false end
+W.PinsOn, W.TagsOn = PinsOn, TagsOn
+
+-- The built-in tags, then my own ("a; b" in the settings).
+function W.Tags()
+  local out, seen = {}, {}
+  for _, t in ipairs(TAGS) do
+    out[#out + 1] = { id = t[1], name = L("t_" .. t[1]), color = t[2] }
+    seen[t[1]] = true
+  end
+  local custom = 0
+  for part in ((cdb and cdb.customTags) or ""):gmatch("[^;]+") do
+    part = Trim(part):sub(1, 24)
+    local id = "c:" .. part:lower()
+    if part ~= "" and not seen[id] and custom < MAX_CUSTOM_TAGS then
+      seen[id] = true
+      custom = custom + 1
+      local n = tonumber(Hash(id):sub(1, 4), 16) % #TAG_PALETTE + 1
+      out[#out + 1] = { id = id, name = part, color = TAG_PALETTE[n] }
+    end
+  end
+  return out
+end
+
+function W.TagInfo(id)
+  for _, t in ipairs(W.Tags()) do if t.id == id then return t end end
+  if type(id) == "string" and id:sub(1, 2) == "c:" then   -- my tag, since taken off the list
+    return { id = id, name = id:sub(3), color = "aab0bb" }
+  end
+  return nil
+end
+
+-- "#Important #Trade" in the tags' colours.
+function W.TagText(e)
+  if not (e and e.tags and TagsOn()) then return "" end
+  local parts = {}
+  for _, t in ipairs(W.Tags()) do
+    if e.tags[t.id] then parts[#parts + 1] = "|cff" .. t.color .. "#" .. Plain(t.name) .. "|r" end
+  end
+  for id in pairs(e.tags) do   -- my own tags no longer in the list
+    if type(id) == "string" and id:sub(1, 2) == "c:" then
+      local known = false
+      for _, t in ipairs(W.Tags()) do if t.id == id then known = true end end
+      if not known then parts[#parts + 1] = "|cffaab0bb#" .. Plain(id:sub(3)) .. "|r" end
+    end
+  end
+  return table.concat(parts, " ")
+end
+
+local PIN_ICON = "|T" .. MEDIA .. "pinned:12:12|t"
+
+function W.MarkID(conv, m)
+  return tostring(m.t or 0) .. ":" .. Hash((conv.key or "") .. "|" .. (m.x or ""))
+end
+
+function W.Marked(m)
+  return m and m.mk and cdb and cdb.marks and cdb.marks[m.mk] or nil
+end
+
+local function Mark(conv, m)
+  cdb.marks = cdb.marks or {}
+  local id = m.mk or W.MarkID(conv, m)
+  local e = cdb.marks[id]
+  if not e then
+    e = { id = id, k = conv.key, n = conv.name, kind = conv.kind, o = m.o, t = m.t, x = m.x,
+      s = (not m.o) and (m.s or (not conv.kind and conv.name)) or nil, c = m.c or conv.cls, tags = {} }
+    cdb.marks[id] = e
+    -- too many: forget the oldest that isn't pinned
+    local count, oldest = 0, nil
+    for _, other in pairs(cdb.marks) do
+      count = count + 1
+      if not other.pin and (not oldest or (other.t or 0) < (oldest.t or 0)) then oldest = other end
+    end
+    if count > MAX_MARKS and oldest and oldest ~= e then cdb.marks[oldest.id] = nil end
+  end
+  m.mk = id
+  return e
+end
+
+-- The message a mark was made from, if its conversation still has it.
+local function MarkedMessage(e)
+  local conv = cdb.convs[e.k]
+  if not conv then return nil end
+  for _, m in ipairs(conv.msgs) do
+    if m.mk == e.id then return m end
+  end
+  return nil
+end
+
+local function Tidy(e)
+  if e.pin or next(e.tags or {}) then return end
+  cdb.marks[e.id] = nil
+  local m = MarkedMessage(e)
+  if m then m.mk = nil end
+end
+
+local function Changed(key)
+  W.Refresh(key)
+  if W.RefreshSaved then W.RefreshSaved() end
+end
+
+-- Pin or unpin a message; true when it is pinned now.
+function W.TogglePin(conv, m)
+  local e = Mark(conv, m)
+  e.pin = (not e.pin) and time() or nil
+  local pinned = e.pin and true or false
+  Tidy(e)
+  Changed(conv.key)
+  return pinned
+end
+
+function W.ToggleTag(conv, m, tag)
+  local e = Mark(conv, m)
+  e.tags = e.tags or {}
+  e.tags[tag] = (not e.tags[tag]) and true or nil
+  Tidy(e)
+  Changed(conv.key)
+end
+
+-- The same, from the Saved list (the message may be gone from its conversation).
+function W.SavedPin(id)
+  local e = cdb.marks and cdb.marks[id]
+  if not e then return end
+  e.pin = (not e.pin) and time() or nil
+  Tidy(e)
+  Changed(e.k)
+end
+
+function W.SavedTag(id, tag)
+  local e = cdb.marks and cdb.marks[id]
+  if not e then return end
+  e.tags = e.tags or {}
+  e.tags[tag] = (not e.tags[tag]) and true or nil
+  Tidy(e)
+  Changed(e.k)
+end
+
+function W.Unsave(id)
+  local e = cdb.marks and cdb.marks[id]
+  if not e then return end
+  e.pin, e.tags = nil, {}
+  Tidy(e)
+  Changed(e.k)
+end
+
+-- Saved messages, pinned first, then newest. filter: nil/"all", "pin" or a tag id.
+function W.Saved(filter)
+  local list = {}
+  for _, e in pairs(cdb.marks or {}) do
+    local show
+    if filter == "pin" then
+      show = e.pin and PinsOn()
+    elseif filter and filter ~= "all" then
+      show = e.tags and e.tags[filter] and TagsOn()
+    else
+      show = (e.pin and PinsOn()) or (next(e.tags or {}) and TagsOn())
+    end
+    if show then list[#list + 1] = e end
+  end
+  table.sort(list, function(a, b)
+    local pa, pb = (a.pin and PinsOn()) and 1 or 0, (b.pin and PinsOn()) and 1 or 0
+    if pa ~= pb then return pa > pb end
+    return (a.t or 0) > (b.t or 0)
+  end)
+  return list
+end
+
+-- What a bubble shows of its mark: the pin and the tags.
+function W.MarkText(m)
+  local e = W.Marked(m)
+  if not e then return "" end
+  local out = (e.pin and PinsOn()) and PIN_ICON or ""
+  local tags = W.TagText(e)
+  if tags ~= "" then out = (out ~= "" and (out .. " ") or "") .. tags end
+  return out
+end
+
+-- Tags with a tick on the ones this message has.
+local function TagMenu(anchor, has, toggle)
+  local items = {}
+  for _, t in ipairs(W.Tags()) do
+    items[#items + 1] = { "|cff" .. t.color .. Plain(t.name) .. "|r" .. (has(t.id) and "  |cff8fd3ff✓|r" or ""),
+      function() toggle(t.id) end }
+  end
+  Menu(anchor, items)
+end
+
+-- Pin and Tags items for a message's right-click menu.
+local function MarkItems(items, conv, m, anchor)
+  if conv.key == MARKET then return end
+  if PinsOn() then
+    local e = W.Marked(m)
+    items[#items + 1] = { (e and e.pin) and L("unpinMsg") or L("pinMsg"), function() W.TogglePin(conv, m) end }
+  end
+  if TagsOn() then
+    items[#items + 1] = { L("tagMsg"), function()
+      TagMenu(anchor, function(tag)
+        local e = W.Marked(m)
+        return e and e.tags and e.tags[tag]
+      end, function(tag) W.ToggleTag(conv, m, tag) end)
+    end }
+  end
+end
+
 local function MessageMenu(bubble)
   local m, conv = bubble.msg, W.Current()
   if not m or not conv then return end
@@ -1937,6 +2188,7 @@ local function MessageMenu(bubble)
     return
   end
   local items = { { L("copyText"), function() W.Copy(m.x) end } }
+  MarkItems(items, conv, m, bubble)
   if not conv.kind and not m.o then
     for _, key in ipairs(REACTIONS) do
       items[#items + 1] = { ReactionIcon(key, 14) .. "  " .. L("r_" .. key)
@@ -2551,6 +2803,8 @@ function W.RefreshLog()
     for k = shown + 1, 2 do b.rx[k]:Hide() end
     local found = ui.filter and #ui.filter >= 3 and (m.x or ""):lower():find(ui.filter:lower(), 1, true)
     if m.h or found then b.bg:SetColorTexture(ACCENT[1] * 0.45, ACCENT[2] * 0.45, ACCENT[3] * 0.45, 0.95) end
+    local marks = W.MarkText(m)
+    if marks ~= "" then meta = mine and (marks .. "   " .. meta) or (meta .. "   " .. marks) end
     b.meta:SetWidth(maxText + 20)
     b.meta:SetText(meta)
     b:Show()
@@ -2749,31 +3003,39 @@ local function Section(parent, y, text)
   return y + 30
 end
 
-local function BuildSettings()
-  local p = CreateFrame("Frame", nil, frame)
-  p:SetPoint("TOPLEFT", ui.list, "TOPRIGHT", 1, 0)
-  p:SetPoint("BOTTOMRIGHT", -1, 1)
-  p:SetFrameLevel(N(frame:GetFrameLevel()) + 20)
-  p:EnableMouse(true)
-  p:EnableMouseWheel(true)
-  Tex(p, "BACKGROUND", TH.bg[1] + 0.005, TH.bg[2] + 0.007, TH.bg[3] + 0.009, 1):SetAllPoints()
-  local scroll = CreateFrame("ScrollFrame", nil, p)
-  ui.settingsScroll = scroll
-  scroll:SetPoint("TOPLEFT", 0, -6)
-  scroll:SetPoint("BOTTOMRIGHT", 0, 6)
-  local c = CreateFrame("Frame", nil, scroll)
-  c:SetSize(380, 600)
-  scroll:SetScrollChild(c)
-  scroll:SetScript("OnSizeChanged", function(self, w) c:SetWidth(N(w)) end)
-  p:SetScript("OnMouseWheel", function(_, delta)
-    local max = math.max(0, N(c:GetHeight()) - N(scroll:GetHeight()))
-    scroll:SetVerticalScroll(math.min(max, math.max(0, N(scroll:GetVerticalScroll()) - delta * 40)))
-  end)
+-- A short wrapped note under a setting.
+local function Note(parent, y, text)
+  local note = Label(parent, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
+  note:SetPoint("TOPLEFT", 16, -y)
+  note:SetPoint("RIGHT", -16, 0)
+  note:SetJustifyH("LEFT")
+  note:SetWordWrap(true)
+  note:SetText(text)
+  local h = N(note:GetStringHeight())
+  if h < 10 then h = math.ceil(#text / 62) * 12 end
+  return y + math.ceil(h) + 10
+end
 
-  local pct = function(v) return v .. "%" end
-  local y = 10
-  y = Section(c, y, L("sTheme"))
-  local themeButtons, themeReload = {}, nil
+local function ReloadButton(parent, y)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(220, 22)
+  b:SetPoint("TOPLEFT", 16, -y)
+  Round(b, "BACKGROUND", 6):SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
+  local text = Label(b, "InimWhisperFontSmall", 0.05, 0.07, 0.1)
+  text:SetPoint("CENTER")
+  text:SetText(L("sReload"))
+  b:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
+  b:Hide()
+  return b
+end
+
+-- Each settings category is one page; a page builds its controls into c
+-- from the top and returns how tall it got.
+local PAGES = {}
+
+PAGES.look = function(c)
+  local y = Section(c, 10, L("sTheme"))
+  local themeButtons, reload = {}, nil
   for i, t in ipairs(THEMES) do
     local b = CreateFrame("Button", nil, c)
     b:SetSize(112, 34)
@@ -2797,33 +3059,35 @@ local function BuildSettings()
       for _, other in ipairs(themeButtons) do
         other.edge:SetColorTexture(1, 1, 1, other.key == cdb.theme and 0.7 or 0.1)
       end
-      themeReload:Show()
+      reload:Show()
     end)
     edge:SetColorTexture(1, 1, 1, t.key == (cdb.theme or "inim") and 0.7 or 0.1)
     themeButtons[#themeButtons + 1] = b
   end
   y = y + math.ceil(#THEMES / 3) * 40 + 4
   y = Choice(c, y, L("sTabs"), { { "inside", L("sTabsIn") }, { "below", L("sTabsBelow") } }, "tabStyle",
-    function() themeReload:Show() end)
-  themeReload = CreateFrame("Button", nil, c)
-  themeReload:SetSize(220, 22)
-  themeReload:SetPoint("TOPLEFT", 16, -y)
-  Round(themeReload, "BACKGROUND", 6):SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
-  local trText = Label(themeReload, "InimWhisperFontSmall", 0.05, 0.07, 0.1)
-  trText:SetPoint("CENTER")
-  trText:SetText(L("sReload"))
-  themeReload:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
-  themeReload:Hide()
+    function() reload:Show() end)
+  reload = ReloadButton(c, y)
   y = y + 30
-  -- languages
-  y = Section(c, y, L("sLang"))
+  y = Section(c, y + 4, L("sWindow"))
+  y = Slider(c, y, L("sFont"), 10, 20, 1, "fontSize", tostring, function()
+    W.ApplyFonts(); if frame then Layout() end; W.RefreshLangs()
+  end)
+  y = Slider(c, y, L("sChatFont"), 10, 24, 1, "chatSize", tostring, function()
+    W.ApplyFonts(); W.RefreshLog()
+  end)
+  y = Slider(c, y, L("sAlpha"), 40, 100, 5, "alpha", function(v) return v .. "%" end, ApplyAlpha)
+  return y
+end
+
+PAGES.lang = function(c)
+  local y = Section(c, 10, L("sLang"))
   local uiLabel = Label(c, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
   uiLabel:SetPoint("TOPLEFT", 16, -y)
   uiLabel:SetText(L("sUi"))
   local db = IW.DB()
   local choices = { { "auto", L("sUiAuto") }, { "tr", "Türkçe" }, { "en", "English" } }
-  local buttons = {}
-  local reload = CreateFrame("Button", nil, c)
+  local buttons, reload = {}, nil
   local function Paint()
     for _, b in ipairs(buttons) do
       local on = (cdb.uiLang or "auto") == b.code
@@ -2852,16 +3116,8 @@ local function BuildSettings()
   end
   Paint()
   y = y + 28
-  reload:SetSize(220, 22)
-  reload:SetPoint("TOPLEFT", 16, -y)
-  Tex(reload, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.85):SetAllPoints()
-  local reloadText = Label(reload, "InimWhisperFontSmall", 0.05, 0.07, 0.1)
-  reloadText:SetPoint("CENTER")
-  reloadText:SetText(L("sReload"))
-  reload:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
-  reload:Hide()
+  reload = ReloadButton(c, y)
   y = y + 30
-
   local favLabel = Label(c, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
   favLabel:SetPoint("TOPLEFT", 16, -y)
   favLabel:SetText(L("sFavs"))
@@ -2902,24 +3158,19 @@ local function BuildSettings()
     favButtons[#favButtons + 1] = b
   end
   PaintFavs()
-  y = y + math.ceil(#LANGS / 3) * 20 + 6
-  y = Section(c, y + 6, L("sWindow"))
-  y = Slider(c, y, L("sFont"), 10, 20, 1, "fontSize", tostring, function()
-    W.ApplyFonts(); Layout(); W.RefreshLangs()
-  end)
-  y = Slider(c, y, L("sChatFont"), 10, 24, 1, "chatSize", tostring, function()
-    W.ApplyFonts(); W.RefreshLog()
-  end)
-  y = Slider(c, y, L("sAlpha"), 40, 100, 5, "alpha", pct, ApplyAlpha)
-  y = Section(c, y + 6, L("sBox"))
+  return y + math.ceil(#LANGS / 3) * 20 + 6
+end
+
+PAGES.box = function(c)
+  local y = Section(c, 10, L("sBox"))
   y = Slider(c, y, L("sBoxWidth"), 200, 600, 10, "boxWidth", tostring, function() W.ReportPosition(true) end)
-  y = Slider(c, y, L("sBoxText"), 80, 160, 10, "boxText", pct, function() W.ReportPosition(true) end)
-  local note = Label(c, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
-  note:SetPoint("TOPLEFT", 16, -y)
-  note:SetPoint("RIGHT", -16, 0)
-  note:SetWordWrap(true)
-  note:SetText(L("sBoxNote"))
-  y = Section(c, y + 24, L("sNotify"))
+  y = Slider(c, y, L("sBoxText"), 80, 160, 10, "boxText", function(v) return v .. "%" end,
+    function() W.ReportPosition(true) end)
+  return Note(c, y, L("sBoxNote"))
+end
+
+PAGES.notify = function(c)
+  local y = Section(c, 10, L("sNotify"))
   y = Toggle(c, y, L("sLauncher"), "launcherShown", function(on) W.ShowLauncher(on) end)
   local iconLabel = Label(c, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
   iconLabel:SetPoint("TOPLEFT", 16, -y)
@@ -2966,37 +3217,40 @@ local function BuildSettings()
   y = Choice(c, y + 2, L("sNotifyFrom"), { { "all", L("sFromAll") }, { "known", L("sFromKnown") } }, "notifyFrom")
   y = Toggle(c, y, L("sQuietCombat"), "quietCombat")
   y = Toggle(c, y, L("sQuietInstance"), "quietInstance")
-  y = Section(c, y + 6, L("sChat"))
+  y = TextSetting(c, y + 4, L("sKeywords"), "keywords", 200)
+  return Toggle(c, y, L("sKeywordSound"), "keywordSound")
+end
+
+PAGES.chat = function(c)
+  local y = Section(c, 10, L("sChat"))
   y = Toggle(c, y, L("sOpenOnWhisper"), "openOnWhisper")
   y = Toggle(c, y, L("sMergeBNet"), "mergeBNet")
   y = Toggle(c, y, L("sHideChat"), "hideChat")
   y = Toggle(c, y, L("sRecordGroups"), "recordGroups", function() W.Refresh() end)
   y = Toggle(c, y, L("sRecordChannels"), "recordChannels", function() W.Refresh() end)
   y = Slider(c, y + 4, L("sKeep"), 50, 500, 50, "keep", tostring, function() end)
-  y = Toggle(c, y + 4, L("sShare"), "share")
-  local kwLabel = Label(c, "InimWhisperFontSmall", 0.78, 0.81, 0.86)
-  kwLabel:SetPoint("TOPLEFT", 16, -y - 4)
-  kwLabel:SetText(L("sKeywords"))
-  y = y + 24
-  local kw = CreateFrame("EditBox", nil, c)
-  kw:SetPoint("TOPLEFT", 16, -y)
-  kw:SetPoint("TOPRIGHT", -16, -y)
-  kw:SetHeight(24)
-  kw:SetFontObject(InimWhisperFontSmall or ChatFontNormal)
-  kw:SetTextInsets(9, 9, 0, 0)
-  kw:SetAutoFocus(false)
-  kw:SetMaxLetters(200)
-  Round(kw, "BACKGROUND", 6):SetColorTexture(C(TH.input))
-  kw:SetText(cdb.keywords or "")
-  kw:SetScript("OnTextChanged", function(self) cdb.keywords = self:GetText() end)
-  kw:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  kw:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  y = y + 32
-  y = Toggle(c, y, L("sKeywordSound"), "keywordSound")
-  y = TextSetting(c, y + 2, L("sQuick"), "quick", 400)
-  y = TextSetting(c, y, L("sTemplates"), "templates", 600)
+  return Toggle(c, y + 4, L("sShare"), "share")
+end
 
-  y = Section(c, y + 6, L("sBlock"))
+PAGES.replies = function(c)
+  local y = Section(c, 10, L("catReplies"))
+  y = TextSetting(c, y, L("sQuick"), "quick", 400)
+  return TextSetting(c, y, L("sTemplates"), "templates", 600)
+end
+
+PAGES.features = function(c)
+  local y = Section(c, 10, L("catFeatures"))
+  y = Note(c, y, L("sFeaturesIntro"))
+  y = Toggle(c, y, L("sPins"), "featPins", function() W.ShowSavedButton(); W.Refresh() end)
+  y = Toggle(c, y, L("sTags"), "featTags", function() W.ShowSavedButton(); W.Refresh() end)
+  y = TextSetting(c, y + 2, L("sCustomTags"), "customTags", 300)
+  y = Note(c, y, L("sCustomTagsNote"))
+  y = Section(c, y + 6, L("sAppFeatures"))
+  return Note(c, y, L("sAppFeaturesNote"))
+end
+
+PAGES.block = function(c)
+  local y = Section(c, 10, L("sBlock"))
   local adb = IW.DB and IW.DB()
   if adb and adb.presets then
     for _, row in ipairs({ { "sellers", "sSellers" }, { "gold", "sGold" }, { "recruit", "sRecruit" },
@@ -3027,17 +3281,132 @@ local function BuildSettings()
     if #items == 0 then items[1] = { L("noneBlocked"), function() end } end
     Menu(self, items)
   end)
-  y = y + 30
+  return y + 30
+end
 
+local PAGE_ORDER = {
+  { "look", "catLook" }, { "lang", "catLang" }, { "box", "catBox" }, { "notify", "catNotify" },
+  { "chat", "catChat" }, { "replies", "catReplies" }, { "features", "catFeatures" }, { "block", "catBlock" },
+}
+W.SETTINGS_PAGES = PAGE_ORDER
 
-  local footer = Label(c, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
-  footer:SetPoint("TOPLEFT", 16, -y - 8)
-  footer:SetPoint("RIGHT", -16, 0)
+local function SelectPage(id)
+  local p = ui.settings
+  if not p then return end
+  if not p.pages[id] then id = "look" end
+  p.page = id
+  cdb.settingsPage = id
+  for key, scroll in pairs(p.pages) do scroll:SetShown(key == id) end
+  for _, b in ipairs(p.navButtons) do
+    local on = b.id == id
+    b.bg:SetColorTexture(on and ACCENT[1] or 1, on and ACCENT[2] or 1, on and ACCENT[3] or 1, on and 0.18 or 0)
+    b.text:SetTextColor(on and ACCENT[1] or 0.8, on and ACCENT[2] or 0.83, on and ACCENT[3] or 0.88)
+  end
+end
+
+-- The settings: their own window, one page per category.
+local function BuildSettings()
+  local p = CreateFrame("Frame", "InimWhisperSettingsFrame", UIParent)
+  p:SetSize(620, 500)
+  p:SetFrameStrata("DIALOG")
+  p:SetToplevel(true)
+  p:SetClampedToScreen(true)
+  p:SetMovable(true)
+  p:EnableMouse(true)
+  local sp = cdb.settingsPoint
+  if type(sp) == "table" and sp[1] then
+    p:SetPoint(sp[1], UIParent, sp[2], sp[3], sp[4])
+  else
+    p:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+  end
+  if UISpecialFrames then table.insert(UISpecialFrames, "InimWhisperSettingsFrame") end
+  local shadow = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+  shadow:SetTexture(MEDIA .. "shadow")
+  shadow:SetPoint("TOPLEFT", -18, 18)
+  shadow:SetPoint("BOTTOMRIGHT", 18, -18)
+  shadow:SetVertexColor(0, 0, 0, 0.85)
+  Tex(p, "BACKGROUND", TH.bg[1], TH.bg[2], TH.bg[3], 0.98):SetAllPoints()
+  Border(p, 1, 1, 1, 0.1)
+
+  local bar = CreateFrame("Frame", nil, p)
+  bar:SetPoint("TOPLEFT", 1, -1); bar:SetPoint("TOPRIGHT", -1, -1)
+  bar:SetHeight(TITLE_HEIGHT - 1)
+  Tex(bar, "ARTWORK", C(TH.chrome)):SetAllPoints()
+  bar:EnableMouse(true)
+  bar:RegisterForDrag("LeftButton")
+  bar:SetScript("OnDragStart", function() p:StartMoving() end)
+  bar:SetScript("OnDragStop", function() p:StopMovingOrSizing(); SavePoint(p, "settingsPoint") end)
+  local logo = bar:CreateTexture(nil, "OVERLAY")
+  logo:SetTexture("Interface\\AddOns\\InimWhisper\\logo")
+  logo:SetSize(18, 18)
+  logo:SetPoint("LEFT", 7, 0)
+  local title = Label(bar, "InimWhisperFontName", ACCENT[1], ACCENT[2], ACCENT[3])
+  title:SetPoint("LEFT", logo, "RIGHT", 7, 0)
+  title:SetText("InimWhisper · " .. L("settings"))
+  local close = IconButton(bar, MEDIA .. "close", 14, L("close"))
+  close:SetPoint("RIGHT", -10, 0)
+  close:SetScript("OnClick", function() p:Hide() end)
+
+  local nav = CreateFrame("Frame", nil, p)
+  nav:SetPoint("TOPLEFT", 1, -TITLE_HEIGHT)
+  nav:SetPoint("BOTTOMLEFT", 1, 1)
+  nav:SetWidth(150)
+  Tex(nav, "BACKGROUND", C(TH.panel)):SetAllPoints()
+  local line = Tex(p, "BORDER", 1, 1, 1, 0.07)
+  line:SetPoint("TOPLEFT", nav, "TOPRIGHT")
+  line:SetPoint("BOTTOMLEFT", nav, "BOTTOMRIGHT")
+  line:SetWidth(1)
+
+  local host = CreateFrame("Frame", nil, p)
+  host:SetPoint("TOPLEFT", nav, "TOPRIGHT", 1, -6)
+  host:SetPoint("BOTTOMRIGHT", -1, 6)
+
+  p.pages, p.navButtons = {}, {}
+  for i, entry in ipairs(PAGE_ORDER) do
+    local id = entry[1]
+    local b = CreateFrame("Button", nil, nav)
+    b:SetHeight(26)
+    b:SetPoint("TOPLEFT", 8, -10 - (i - 1) * 30)
+    b:SetPoint("TOPRIGHT", -8, -10 - (i - 1) * 30)
+    b.bg = Round(b, "BACKGROUND", 6)
+    Round(b, "HIGHLIGHT", 6):SetColorTexture(1, 1, 1, 0.06)
+    b.text = Label(b, "InimWhisperFontSmall")
+    b.text:SetPoint("LEFT", 10, 0)
+    b.text:SetText(L(entry[2]))
+    b.id = id
+    b:SetScript("OnClick", function(self) SelectPage(self.id) end)
+    p.navButtons[i] = b
+
+    local scroll = CreateFrame("ScrollFrame", nil, host)
+    scroll:SetAllPoints()
+    local c = CreateFrame("Frame", nil, scroll)
+    c:SetSize(440, 600)
+    scroll:SetScrollChild(c)
+    scroll:SetScript("OnSizeChanged", function(_, w) c:SetWidth(N(w)) end)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+      local max = math.max(0, N(c:GetHeight()) - N(self:GetHeight()))
+      self:SetVerticalScroll(math.min(max, math.max(0, N(self:GetVerticalScroll()) - delta * 40)))
+    end)
+    c:SetHeight(PAGES[id](c) + 30)
+    scroll:Hide()
+    p.pages[id] = scroll
+  end
+  local footer = Label(nav, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
+  footer:SetPoint("BOTTOMLEFT", 10, 10)
+  footer:SetPoint("RIGHT", -10, 0)
+  footer:SetJustifyH("LEFT")
   footer:SetWordWrap(true)
   footer:SetText(L("sFooter"))
-  c:SetHeight(y + 50)
+  p:SetScript("OnHide", function()
+    if ui.gear then ui.gear.active = nil; ui.gear.icon:SetVertexColor(0.62, 0.66, 0.74) end
+  end)
+  p:SetScript("OnShow", function()
+    if ui.gear then ui.gear.active = true; ui.gear.icon:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3]) end
+  end)
   p:Hide()
   ui.settings = p
+  SelectPage(cdb.settingsPage or "look")
 end
 
 -- Type into the search box (the /iw find command and the screenshots use it).
@@ -3052,14 +3421,222 @@ function W.OpenQuick()
 end
 
 function W.ScrollSettings(v)
-  if ui.settingsScroll then ui.settingsScroll:SetVerticalScroll(v) end
+  local p = ui.settings
+  if p and p.page and p.pages[p.page] then p.pages[p.page]:SetVerticalScroll(v) end
 end
 
-function W.ToggleSettings()
-  if not frame then return end
+-- page: open that category ("look", "features"...); without it, open or close.
+function W.ToggleSettings(page)
+  if not cdb then return end
   if not ui.settings then BuildSettings() end
-  if ui.settings:IsShown() then ui.settings:Hide() else ui.settings:Show() end
-  ui.gear.icon:SetVertexColor(unpack(ui.settings:IsShown() and ACCENT or { 0.75, 0.8, 0.88 }))
+  if page then
+    SelectPage(page)
+    ui.settings:Show()
+  elseif ui.settings:IsShown() then
+    ui.settings:Hide()
+  else
+    ui.settings:Show()
+  end
+end
+
+function W.SettingsPage()
+  return ui.settings and ui.settings:IsShown() and ui.settings.page or nil
+end
+
+------------------------------------------------------------------------
+-- The Saved panel: pinned and tagged messages from every conversation
+------------------------------------------------------------------------
+
+local function SavedRowMenu(row)
+  local e = row.entry
+  if not (e and cdb.marks[e.id]) then return end
+  local items = {}
+  if cdb.convs[e.k] then
+    items[#items + 1] = { L("openConv"), function() W.OpenSaved(e.id) end }
+  end
+  items[#items + 1] = { L("copyText"), function() W.Copy(e.x) end }
+  if PinsOn() then
+    items[#items + 1] = { e.pin and L("unpinMsg") or L("pinMsg"), function() W.SavedPin(e.id) end }
+  end
+  if TagsOn() then
+    items[#items + 1] = { L("tagMsg"), function()
+      TagMenu(row, function(tag) return e.tags and e.tags[tag] end, function(tag) W.SavedTag(e.id, tag) end)
+    end }
+  end
+  items[#items + 1] = { L("removeSaved"), function() W.Unsave(e.id) end }
+  Menu(row, items)
+end
+
+function W.OpenSaved(id)
+  local e = cdb.marks and cdb.marks[id]
+  if not (e and cdb.convs[e.k]) then return false end
+  if ui.saved then ui.saved:Hide() end
+  W.Select(e.k)
+  return true
+end
+
+local function SavedRow(p, i)
+  local r = p.rows[i]
+  if r then return r end
+  r = CreateFrame("Button", nil, p.content)
+  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  r.bg = Round(r, "BACKGROUND", 8)
+  r.bg:SetColorTexture(C(TH.bin))
+  Round(r, "HIGHLIGHT", 8):SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.08)
+  r.head = Label(r, "InimWhisperFontTiny", 0.6, 0.64, 0.7)
+  r.head:SetPoint("TOPLEFT", 10, -6)
+  r.head:SetPoint("RIGHT", -10, 0)
+  r.head:SetJustifyH("LEFT")
+  r.head:SetWordWrap(false)
+  r.text = Label(r, "InimWhisperFontChat")
+  r.text:SetPoint("TOPLEFT", 10, -22)
+  r.text:SetPoint("RIGHT", -10, 0)
+  r.text:SetJustifyH("LEFT")
+  r.text:SetWordWrap(true)
+  r:SetScript("OnClick", function(self, button)
+    if button == "RightButton" then SavedRowMenu(self)
+    elseif self.entry then W.OpenSaved(self.entry.id) end
+  end)
+  p.rows[i] = r
+  return r
+end
+
+local function SavedChip(p, i)
+  local b = p.chips[i]
+  if b then return b end
+  b = CreateFrame("Button", nil, p)
+  b:SetHeight(20)
+  b.bg = Round(b, "BACKGROUND", 10)
+  Round(b, "HIGHLIGHT", 10):SetColorTexture(1, 1, 1, 0.08)
+  b.text = Label(b, "InimWhisperFontSmall")
+  b.text:SetPoint("CENTER")
+  b:SetScript("OnClick", function(self)
+    ui.savedFilter = self.code
+    W.RefreshSaved()
+  end)
+  p.chips[i] = b
+  return b
+end
+
+local function BuildSaved()
+  local p = CreateFrame("Frame", nil, frame)
+  p:SetPoint("TOPLEFT", ui.list, "TOPRIGHT", 1, 0)
+  p:SetPoint("BOTTOMRIGHT", -1, 1)
+  p:SetFrameLevel(N(frame:GetFrameLevel()) + 20)
+  p:EnableMouse(true)
+  Tex(p, "BACKGROUND", TH.bg[1] + 0.005, TH.bg[2] + 0.007, TH.bg[3] + 0.009, 1):SetAllPoints()
+  local head = Label(p, "InimWhisperFontName", ACCENT[1], ACCENT[2], ACCENT[3])
+  head:SetPoint("TOPLEFT", 16, -12)
+  head:SetText(L("saved"))
+  local close = IconButton(p, MEDIA .. "close", 12, L("close"))
+  close:SetPoint("TOPRIGHT", -14, -14)
+  close:SetScript("OnClick", function() p:Hide() end)
+  local scroll = CreateFrame("ScrollFrame", nil, p)
+  scroll:SetPoint("TOPLEFT", 0, -66)
+  scroll:SetPoint("BOTTOMRIGHT", 0, 6)
+  local c = CreateFrame("Frame", nil, scroll)
+  c:SetSize(380, 400)
+  scroll:SetScrollChild(c)
+  scroll:SetScript("OnSizeChanged", function(_, w) c:SetWidth(N(w)) end)
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", function(self, delta)
+    local max = math.max(0, N(c:GetHeight()) - N(self:GetHeight()))
+    self:SetVerticalScroll(math.min(max, math.max(0, N(self:GetVerticalScroll()) - delta * 40)))
+  end)
+  p.empty = Label(p, "InimWhisperFontSmall", 0.55, 0.59, 0.65)
+  p.empty:SetPoint("TOPLEFT", 20, -80)
+  p.empty:SetPoint("RIGHT", -20, 0)
+  p.empty:SetJustifyH("LEFT")
+  p.empty:SetWordWrap(true)
+  p.scroll, p.content, p.rows, p.chips = scroll, c, {}, {}
+  p:SetScript("OnShow", function() W.RefreshSaved() end)
+  p:Hide()
+  ui.saved = p
+end
+
+function W.RefreshSaved()
+  local p = ui.saved
+  if not (p and p:IsShown()) then return end
+  -- filters: all, pinned, then every tag in use
+  local chips = { { "all", L("savedAll") } }
+  if PinsOn() then chips[#chips + 1] = { "pin", L("savedPinned") } end
+  if TagsOn() then
+    local used = {}
+    for _, e in pairs(cdb.marks or {}) do
+      for tag in pairs(e.tags or {}) do used[tag] = true end
+    end
+    for _, t in ipairs(W.Tags()) do
+      if used[t.id] then chips[#chips + 1] = { t.id, "|cff" .. t.color .. Plain(t.name) .. "|r" } end
+    end
+  end
+  local valid = false
+  for _, ch in ipairs(chips) do if ch[1] == ui.savedFilter then valid = true end end
+  if not valid then ui.savedFilter = "all" end
+  local width = N(p:GetWidth())
+  if width < 200 then width = 460 end
+  local x, row = 16, 0
+  for i, ch in ipairs(chips) do
+    local b = SavedChip(p, i)
+    b.code = ch[1]
+    b.text:SetText(ch[2])
+    local w = math.max(56, math.ceil(N(b.text:GetStringWidth())) + 22)
+    if x + w > width - 12 and x > 16 then x, row = 16, row + 1 end
+    b:SetWidth(w)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", x, -38 - row * 24)
+    local on = ch[1] == ui.savedFilter
+    b.bg:SetColorTexture(on and ACCENT[1] or 1, on and ACCENT[2] or 1, on and ACCENT[3] or 1, on and 0.3 or 0.06)
+    b:Show()
+    x = x + w + 4
+  end
+  for i = #chips + 1, #p.chips do p.chips[i]:Hide() end
+  p.scroll:ClearAllPoints()
+  p.scroll:SetPoint("TOPLEFT", 0, -66 - row * 24)
+  p.scroll:SetPoint("BOTTOMRIGHT", 0, 6)
+
+  local list = W.Saved(ui.savedFilter)
+  local cw = N(p.scroll:GetWidth())
+  if cw < 200 then cw = width end
+  p.content:SetWidth(cw)
+  local y = 4
+  for i, e in ipairs(list) do
+    if i > 150 then break end
+    local r = SavedRow(p, i)
+    r.entry = e
+    local who = e.o and L("you") or (e.s and ("|cff" .. ClassColor(e.c) .. Plain(e.s) .. "|r")) or ""
+    local where = (e.kind and e.n and e.n ~= e.s) and ("  ·  " .. Plain(e.n)) or ""
+    local head = ((e.pin and PinsOn()) and (PIN_ICON .. " ") or "") .. who .. where .. "  ·  "
+      .. date("%d.%m.%Y %H:%M", e.t or 0)
+    local tags = W.TagText(e)
+    if tags ~= "" then head = head .. "   " .. tags end
+    r.head:SetText(head)
+    r.text:SetWidth(cw - 52)
+    r.text:SetText(Plain(e.x))
+    local h = math.ceil(N(r.text:GetStringHeight()))
+    if h < 12 then h = 14 * math.max(1, math.ceil(#(e.x or "") / 70)) end
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", p.content, "TOPLEFT", 12, -y)
+    r:SetPoint("TOPRIGHT", p.content, "TOPRIGHT", -12, -y)
+    r:SetHeight(h + 30)
+    r:Show()
+    y = y + h + 36
+  end
+  for i = math.min(#list, 150) + 1, #p.rows do p.rows[i]:Hide() end
+  p.content:SetHeight(y + 10)
+  p.empty:SetShown(#list == 0)
+  p.empty:SetText(L("savedEmpty"))
+end
+
+function W.ToggleSaved()
+  if not frame then return end
+  if not ui.saved then BuildSaved() end
+  ui.saved:SetShown(not ui.saved:IsShown())
+end
+
+function W.ShowSavedButton()
+  if ui.savedBtn then ui.savedBtn:SetShown(PinsOn() or TagsOn()) end
+  if ui.saved and not (PinsOn() or TagsOn()) then ui.saved:Hide() end
+  if W.RefreshSaved then W.RefreshSaved() end
 end
 
 ------------------------------------------------------------------------
@@ -3139,8 +3716,12 @@ local function BuildWindow()
     W.SetTab("w")
     if ui.search then ui.search:SetFocus() end
   end)
+  ui.savedBtn = IconButton(bar, MEDIA .. "pinned", 16, L("saved"))
+  ui.savedBtn:SetPoint("RIGHT", newChat, "LEFT", -12, 0)
+  ui.savedBtn:SetScript("OnClick", function() W.ToggleSaved() end)
+  ui.savedBtn:SetShown(W.PinsOn() or W.TagsOn())
   local keys = Label(bar, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
-  keys:SetPoint("RIGHT", newChat, "LEFT", -14, 0)
+  keys:SetPoint("RIGHT", ui.savedBtn, "LEFT", -14, 0)
   keys:SetText(L("keys"))
 
   -- conversation list
@@ -3621,6 +4202,7 @@ local DEFAULTS = {
   pulse = true, toast = true, sound = false, hideChat = false, openOnWhisper = true, mergeBNet = true,
   keep = 150, recordGroups = true, recordChannels = true, tab = "w", theme = "inim", sentHistory = {}, tabStyle = "inside", launcherIcon = "logo",
   notifyFrom = "all", quietCombat = true, quietInstance = false, keywords = "", keywordSound = true, share = true,
+  featPins = true, featTags = true, customTags = "", marks = {},
 }
 
 local function Copy(v)
