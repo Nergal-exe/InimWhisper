@@ -13,8 +13,10 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.4.1"
-local BLOCK_PIXELS = 3     -- size of one block on screen, in real pixels
+local VERSION = "1.4.2"
+-- size of one block on screen, in real pixels. A Mac may draw the game
+-- smaller and scale it up, which blurs small blocks: bigger ones there.
+local BLOCK_PIXELS = (IsMacClient and IsMacClient()) and 6 or 3
 local HOLD_SECONDS = 0.15  -- how long each line stays on screen
 local HELLO_SECONDS = 20   -- re-announce ourselves when chat is quiet
 local LINGER_SECONDS = 4   -- with autohide: the strip disappears this long after the last line
@@ -67,6 +69,9 @@ local TEXT = {
     kwlist = "your rules: %s", preset = "spam rule group '%s' is now %s.",
     status = "sending %s, %d waiting, %d lines hidden by filters, strip %s.",
     autohide = "the strip now shows only while lines are being sent: %s.",
+    screen = "screen %dx%d, strip blocks %d px, RenderScale %s, DynamicRenderScale %s (%s).",
+    size = "strip blocks are now %d pixels.", sizeHelp = "/iw size 2-12 (now %d; default %d)",
+    engine = "asked the app to switch to: %s. The translation box shows the engine in use.",
     shown = "visible", hidden = "hidden",
     forever = "", forday = " for a day", forweek = " for a week",
     yes = "on", no = "off",
@@ -80,6 +85,8 @@ local TEXT = {
       "/iw gloss - slang hints on or off",
       "/iw lang en / tr - language of messages and hints",
       "/iw move / reset - move the strip / put it back",
+      "/iw size <2-12> - size of the strip's blocks in pixels (bigger if the app can't read it)",
+      "/iw engine [next / gemini / google / groq ...] [model] - switch the app's translation engine",
       "/iw autohide - show the strip only while sending (default on)",
       "/iw channel <name> - toggle: say, yell, whisper, party, raid, guild, officer, instance, channel",
       "/iw block <name> [day / week] - hide a player everywhere; /iw unblock <name>; /iw blocks",
@@ -101,6 +108,9 @@ local TEXT = {
     kwlist = "kurallarınız: %s", preset = "'%s' spam kural grubu artık %s.",
     status = "gönderim %s, %d bekleyen, filtrelerle %d satır gizlendi, şerit %s.",
     autohide = "şerit artık yalnızca mesaj gönderilirken görünür: %s.",
+    screen = "ekran %dx%d, şerit blokları %d px, RenderScale %s, DynamicRenderScale %s (%s).",
+    size = "şerit blokları artık %d piksel.", sizeHelp = "/iw size 2-12 (şu an %d; varsayılan %d)",
+    engine = "programdan şu motora geçmesi istendi: %s. Çeviri kutusu kullanılan motoru gösterir.",
     shown = "görünür", hidden = "gizli",
     forever = "", forday = " (1 gün)", forweek = " (1 hafta)",
     yes = "açık", no = "kapalı",
@@ -114,6 +124,8 @@ local TEXT = {
       "/iw gloss - argo ipuçlarını aç/kapat",
       "/iw lang en / tr - mesajların ve ipuçlarının dili",
       "/iw move / reset - şeridi taşı / yerine koy",
+      "/iw size <2-12> - şerit bloklarının piksel boyu (program okuyamıyorsa büyüt)",
+      "/iw motor [next / gemini / google / groq ...] [model] - programın çeviri motorunu değiştir",
       "/iw autohide - şeridi yalnızca gönderirken göster (varsayılan açık)",
       "/iw channel <ad> - aç/kapat: say, yell, whisper, party, raid, guild, officer, instance, channel",
       "/iw block <isim> [day / week] - oyuncuyu her yerde gizle; /iw unblock <isim>; /iw blocks",
@@ -214,10 +226,11 @@ local function ScreenUnits()
   return 768
 end
 
--- Size every block to exactly BLOCK_PIXELS real pixels.
+-- Size every block to exactly BLOCK_PIXELS (or /iw size) real pixels.
 local function Layout()
   if not bridge then return end
-  local unit = BLOCK_PIXELS * ScreenUnits() / ScreenPixelHeight()
+  local px = tonumber(db and db.blockPixels) or BLOCK_PIXELS
+  local unit = px * ScreenUnits() / ScreenPixelHeight()
   bridge:SetSize(unit * E.COLS, unit * E.ROWS)
   for i, tex in ipairs(textures) do
     local col = (i - 1) % E.COLS
@@ -265,7 +278,20 @@ local function Show(payload)
   end
 end
 
-local function Enqueue(payload, isUrgent)
+local Enqueue
+
+-- Ask the app for another translation engine: "next", "prev", or an engine
+-- id ("gemini") and maybe a model ("gemini gemini-2.5-flash").
+local function ChooseEngine(spec)
+  local id, model = tostring(spec or ""):match("^%s*(%S*)%s*(.-)%s*$")
+  id = (id ~= "" and id or "next"):lower()
+  if not id:match("^[a-z]+$") or #id > 20 then id = "next" end
+  model = Field(model, 100)
+  Enqueue("E\t" .. id .. "\t" .. model, true)
+  Print(L("engine", model ~= "" and (id .. " · " .. model) or id))
+end
+
+function Enqueue(payload, isUrgent)
   if isUrgent then
     if #urgent >= MAX_QUEUE then table.remove(urgent, 1) end
     urgent[#urgent + 1] = payload
@@ -319,6 +345,7 @@ InimWhisper = {
   ShortName = ShortName,
   IsSecret = IsSecret,
   Print = Print,
+  ChooseEngine = ChooseEngine,
   DB = function() return db end,
 }
 
@@ -508,6 +535,18 @@ SlashCmdList.INIMWHISPER = function(input)
     bridge:ClearAllPoints()
     bridge:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
     Print(L("reset"))
+  elseif cmd == "size" then
+    local n = tonumber(rest)
+    if n and n >= 2 and n <= 12 then
+      db.blockPixels = math.floor(n)
+      Layout()
+      if db.enabled then bridge:Show() end
+      Print(L("size", db.blockPixels))
+    else
+      Print(L("sizeHelp", tonumber(db.blockPixels) or BLOCK_PIXELS, BLOCK_PIXELS))
+    end
+  elseif cmd == "engine" or cmd == "motor" then
+    ChooseEngine(rest)
   elseif cmd == "autohide" then
     db.autohide = not db.autohide
     if db.enabled then bridge:Show() end
@@ -559,6 +598,16 @@ SlashCmdList.INIMWHISPER = function(input)
   elseif cmd == "status" then
     Print(L("status", OnOff(db.enabled), #urgent + #normal, db.hiddenCount or 0,
       bridge:IsShown() and L("shown") or L("hidden")))
+    -- for "the app can't find the strip": what the game draws it at
+    local w, h = 0, 0
+    if GetPhysicalScreenSize then w, h = GetPhysicalScreenSize() end
+    local function cvar(name)
+      local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+      local ok, v = pcall(get or function() end, name)
+      return ok and v or "?"
+    end
+    Print(L("screen", tonumber(w) or 0, tonumber(h) or 0, tonumber(db.blockPixels) or BLOCK_PIXELS,
+      cvar("RenderScale"), cvar("DynamicRenderScale"), (IsMacClient and IsMacClient()) and "Mac" or "Windows"))
   else
     for _, line in ipairs(L("help")) do Print(line) end
   end

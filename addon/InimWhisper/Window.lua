@@ -173,6 +173,7 @@ local TEXT = {
     sAppFeatures = "In the desktop app",
     sAppFeaturesNote = "Tone of incoming messages, comparing translation engines and live statistics are in the InimWhisper app. Turn them on or off there: Settings > Features.",
     pinMsg = "Pin message", unpinMsg = "Unpin message", msgPinned = "Message pinned: see Saved (pin button at the top)", msgUnpinned = "Message unpinned", tagMsg = "Tags…",
+    engineBtn = "Engine", engineNext = "Next engine in the app", engineTip = "Translation engine of the desktop app. Engines that need a key are set up in the app (Settings > Engines).",
     saved = "Saved messages", savedAll = "All", savedPinned = "Pinned",
     savedEmpty = "Nothing saved yet. Right-click a message and pick \"Pin message\" or \"Tags…\". Saved messages stay even when their conversation is deleted.",
     removeSaved = "Remove from Saved", openConv = "Open the conversation",
@@ -273,6 +274,7 @@ local TEXT = {
     sAppFeatures = "Masaüstü programında",
     sAppFeaturesNote = "Gelen mesajın tonu, çeviri motorlarını karşılaştırma ve canlı istatistikler InimWhisper programında. Oradan açıp kapatılır: Ayarlar > Özellikler.",
     pinMsg = "Mesajı sabitle", unpinMsg = "Sabitlemeyi kaldır", msgPinned = "Mesaj sabitlendi: Kaydedilenler'de (üstteki raptiye)", msgUnpinned = "Sabitleme kaldırıldı", tagMsg = "Etiketler…",
+    engineBtn = "Motor", engineNext = "Programdaki sonraki motor", engineTip = "Masaüstü programının çeviri motoru. Anahtar isteyen motorlar programda kurulur (Ayarlar > Çeviri motorları).",
     saved = "Kaydedilen mesajlar", savedAll = "Tümü", savedPinned = "Sabitli",
     savedEmpty = "Henüz kaydedilen yok. Bir mesaja sağ tıkla, \"Mesajı sabitle\" ya da \"Etiketler…\" seç. Kaydedilenler, konuşma silinse de kalır.",
     removeSaved = "Kaydedilenlerden çıkar", openConv = "Konuşmayı aç",
@@ -302,7 +304,7 @@ local function L(key, ...)
   local db = IW.DB()
   local t = TEXT[db and db.lang or "en"] or TEXT.en
   local s = t[key] or TEXT.en[key] or key
-  if IsMacClient and IsMacClient() then s = s:gsub("Ctrl%+V", "Cmd+V") end   -- a Mac pastes with Cmd+V
+  if IsMacClient and IsMacClient() then s = s:gsub("Ctrl%+", "Cmd+") end   -- a Mac copies and pastes with Cmd
   if select("#", ...) > 0 then return s:format(...) end
   return s
 end
@@ -1683,7 +1685,8 @@ function W.Copy(text)
       if userInput then self:SetText(c.text or ""); self:HighlightText() end
     end)
     box:SetScript("OnKeyUp", function(_, key)
-      if key == "C" and IsControlKeyDown and IsControlKeyDown() then c:Hide() end
+      -- Ctrl+C, or Cmd+C on a Mac (the game calls Cmd "Meta")
+      if key == "C" and ((IsControlKeyDown and IsControlKeyDown()) or (IsMetaKeyDown and IsMetaKeyDown())) then c:Hide() end
     end)
     c:SetScript("OnHide", function() box:ClearFocus() end)
     c.box = box
@@ -1848,25 +1851,37 @@ local function AddMyItems(_, root, ctx)
   if root.CreateTitle then pcall(root.CreateTitle, root, "InimWhisper") end
   for _, item in ipairs(ctx.inimWhisper) do
     local ok, button = pcall(root.CreateButton, root, item[1], function() item[2]() end)
-    -- the game's menu font has no ş, ğ, İ: draw my items with a font that has them
+    -- The game's menu font has no ş, ğ, İ. The menu forbids SetFont on its
+    -- buttons (even looking it up raises an error) but allows SetFontObject,
+    -- and puts its own font back when it reuses the button.
     if ok and type(button) == "table" and button.AddInitializer then
       pcall(button.AddInitializer, button, function(b)
         local fs = b and b.fontString
-        if fs and fs.GetFont and fs.SetFont then
-          local face, size, flags = fs:GetFont()
-          b.inimFont = b.inimFont or { face, size, flags }
-          fs:SetFont(WESTERN_FACE, size or 12, flags or "")
+        if fs then
+          local font = W.MenuFont(fs:GetFontObject())
+          if font then fs:SetFontObject(font) end
         end
       end)
-      if button.AddResetter then   -- the game reuses menu buttons: give the next one its own font back
-        pcall(button.AddResetter, button, function(b)
-          local old, fs = b and b.inimFont, b and b.fontString
-          if old and old[1] and fs then fs:SetFont(old[1], old[2] or 12, old[3] or "") end
-          if b then b.inimFont = nil end
-        end)
-      end
     end
   end
+end
+
+-- A copy of the menu's font object, with a face that has ş, ğ, ı, İ.
+local menuFonts = {}
+function W.MenuFont(base)
+  if not (base and CreateFont) then return nil end
+  if menuFonts[base] then return menuFonts[base] end
+  local ok, font = pcall(function()
+    local f = CreateFont("InimWhisperMenuFont" .. (#menuFonts + 1))
+    menuFonts[#menuFonts + 1] = f
+    f:CopyFontObject(base)
+    local _, size, flags = base:GetFont()
+    -- GetFont may say 11.999 for a 12-point font
+    f:SetFont(WESTERN_FACE, math.floor((tonumber(size) or 12) + 0.5), flags or "")
+    return f
+  end)
+  menuFonts[base] = ok and font or nil
+  return menuFonts[base]
 end
 
 local function GameMenu(which, ctx, items)
@@ -3739,8 +3754,34 @@ local function BuildWindow()
   ui.savedBtn:SetPoint("RIGHT", newChat, "LEFT", -12, 0)
   ui.savedBtn:SetScript("OnClick", function() W.ToggleSaved() end)
   ui.savedBtn:SetShown(W.PinsOn() or W.TagsOn())
+  -- the app's translation engine: the app shows which one is in use in its
+  -- translation box; the addon can only ask for a change, not see the list
+  local engine = CreateFrame("Button", nil, bar)
+  engine.text = Label(engine, "InimWhisperFontSmall", 0.62, 0.66, 0.74)
+  engine.text:SetPoint("CENTER")
+  engine.text:SetText(L("engineBtn"))
+  engine:SetSize((tonumber(engine.text:GetStringWidth()) or 40) + 12, 20)
+  engine:SetPoint("RIGHT", ui.savedBtn, "LEFT", -12, 0)
+  Round(engine, "HIGHLIGHT", 5):SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.15)
+  Tooltip(engine, L("engineTip"))
+  engine:SetScript("OnClick", function(self)
+    local pick = function(spec) return function() if IW.ChooseEngine then IW.ChooseEngine(spec) end end end
+    Menu(self, {
+      { L("engineNext"), pick("next") },
+      { "Google", pick("google") },
+      { "Gemini · flash-lite", pick("gemini gemini-flash-lite-latest") },
+      { "Gemini · flash", pick("gemini gemini-flash-latest") },
+      { "Groq · llama-3.3-70b", pick("groq llama-3.3-70b-versatile") },
+      { "OpenRouter · free", pick("openrouter openrouter/free") },
+      { "Cerebras", pick("cerebras") },
+      { "Mistral", pick("mistral") },
+      { "DeepL", pick("deepl") },
+      { "Claude", pick("claude") },
+      { "MyMemory", pick("mymemory") },
+    })
+  end)
   local keys = Label(bar, "InimWhisperFontTiny", 0.5, 0.54, 0.6)
-  keys:SetPoint("RIGHT", ui.savedBtn, "LEFT", -14, 0)
+  keys:SetPoint("RIGHT", engine, "LEFT", -14, 0)
   keys:SetText(L("keys"))
 
   -- conversation list
