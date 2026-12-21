@@ -292,6 +292,24 @@ class AddonFlowTests(unittest.TestCase):
     def fire_slash(self, text):
         self.g.SlashCmdList.INIMWHISPER(text)
 
+    def test_engine_and_size_commands(self):
+        self.fire_slash("motor gemini gemini-2.5-flash")
+        got = None
+        for _ in range(4):
+            out = self.next_payload()
+            obj = bridge.parse_payload(out[1]) if out else None
+            if isinstance(obj, bridge.ChooseEngine):
+                got = obj
+                break
+        self.assertEqual((got.engine, got.model), ("gemini", "gemini-2.5-flash"))
+        self.assertEqual(bridge.parse_payload("E\tnext\t").engine, "next")
+        self.assertIsNone(bridge.parse_payload("E\t../x\t"))
+        self.fire_slash("size 7")
+        self.assertEqual(self.g.InimWhisperDB.blockPixels, 7)
+        self.fire_slash("size 40")
+        self.assertEqual(self.g.InimWhisperDB.blockPixels, 7)
+        self.fire_slash("status")   # also says the screen size and render scale
+
 
 class LanguageTests(unittest.TestCase):
     def test_detect(self):
@@ -1008,14 +1026,30 @@ class AddonWindowTests(unittest.TestCase):
           time = function() return Now end
           InGroupNow = true
           function IsInGroup() return InGroupNow end
-          Opened, Mods = {}, {}
+          Opened, Mods, MadeFonts = {}, {}, {}
+          GameFontHighlight = { GetFont = function() return "FRIZQT__.TTF", 12, "" end }
+          function CreateFont(name)
+            local f = { name = name }
+            function f:CopyFontObject(o) self.base = o end
+            function f:SetFont(face, size, flags) self.face, self.size = face, size end
+            return f
+          end
           Menu = { ModifyMenu = function(tag, fn) Mods[tag] = fn end }
           function UnitPopup_OpenMenu(which, ctx)
             Opened[#Opened + 1] = { which = which, name = ctx.name, id = ctx.bnetIDAccount }
             -- the game builds its menu, then calls what addons added
             local made = {}
             local root = { CreateDivider = function() end, CreateTitle = function() end,
-              CreateButton = function(_, text) made[#made + 1] = text end }
+              CreateButton = function(_, text)
+                made[#made + 1] = text
+                -- like the game's menu: SetFont on its buttons is an error, even looking it up
+                local fs = setmetatable({ font = "GameFontHighlight" }, { __index = function(t, k)
+                  if k == "SetFont" then error("Use of function 'SetFont' is disallowed. (Index)") end
+                  if k == "GetFontObject" then return function(self) return GameFontHighlight end end
+                  if k == "SetFontObject" then return function(self, f) rawset(self, "font", f) end end
+                end })
+                return { AddInitializer = function(_, fn) fn({ fontString = fs }); MadeFonts[#MadeFonts + 1] = fs end }
+              end }
             Mods[which == "BN_FRIEND" and "MENU_UNIT_BN_FRIEND" or "MENU_UNIT_FRIEND"](nil, root, ctx)
             LastItems = made
           end
@@ -1051,6 +1085,14 @@ class AddonWindowTests(unittest.TestCase):
         self.assertEqual(list(self.g.LastItems.values()), ["Pin"])
         self.W.PlayerMenu(None, lua.table(), "Tradeguy-Realm", None)
         self.assertEqual((self.g.Opened[2].which, self.g.Opened[2].name), ("FRIEND", "Tradeguy-Realm"))
+        # the game's menu font has no ş, ğ, İ: my items get a font object that has them
+        lua.execute("MyItems = { { 'Fısıldaş · İptal ğ', function() end } }")
+        self.W.PlayerMenu(None, self.g.MyItems, "Tradeguy-Realm", None)
+        self.assertEqual(list(self.g.LastItems.values()), ["Fısıldaş · İptal ğ"])
+        font = list(self.g.MadeFonts.values())[-1].font
+        self.assertEqual(font.size, 12)
+        self.assertTrue(lua.eval("MadeFonts[#MadeFonts].font.base == GameFontHighlight"))
+        self.assertIn("ARIALN", font.face)
         # a group that is over: nothing goes to it
         self.W.UpdateGroupSession()
         ev(self.wframe, "CHAT_MSG_PARTY", "hi", "Tank-Realm", "", "", "", "", 0, 0, "", 0, 1, "Player-1")
@@ -1824,18 +1866,18 @@ class MarksTests(unittest.TestCase):
             core.translator.usage[force_engine] = core.translator.usage.get(force_engine, 0) + 1
             return engines.Result(f"{force_engine}: beni davet et", "en", force_engine)
         core.translator.incoming = incoming
-        out = api.compare(msg["id"], ["google", "lingva", "mymemory", "google", "nope", "deepl", "gemini", "groq"])
+        out = api.compare(msg["id"], ["google", "cerebras", "mymemory", "google", "nope", "deepl", "gemini", "groq"])
         self.assertTrue(out["ok"])
-        self.assertEqual(sorted(calls), sorted(["google", "lingva", "mymemory", "deepl", "gemini"]))  # at most 5
+        self.assertEqual(sorted(calls), sorted(["google", "cerebras", "mymemory", "deepl", "gemini"]))  # at most 5
         by = {r["engine"]: r for r in out["results"]}
-        self.assertEqual(by["lingva"]["text"], "lingva: beni davet et")
+        self.assertEqual(by["cerebras"]["text"], "cerebras: beni davet et")
         self.assertNotIn("abcdefghijklmnop", by["mymemory"]["error"])
-        self.assertTrue(api.choose_translation(msg["id"], by["lingva"]["text"], "lingva"))
-        self.assertEqual(core.history.find(msg["id"])["tr"], "lingva: beni davet et")
+        self.assertTrue(api.choose_translation(msg["id"], by["cerebras"]["text"], "cerebras"))
+        self.assertEqual(core.history.find(msg["id"])["tr"], "cerebras: beni davet et")
         # the fake translator made no engine calls; the choice is counted on its own
-        self.assertEqual(core.stats.days[stats_day()]["chosen"], {"lingva": 1})
-        self.assertTrue(api.make_default_engine("lingva"))
-        self.assertEqual(core.config["engines"][0], "lingva")
+        self.assertEqual(core.stats.days[stats_day()]["chosen"], {"cerebras": 1})
+        self.assertTrue(api.make_default_engine("cerebras"))
+        self.assertEqual(core.config["engines"][0], "cerebras")
         self.assertFalse(api.make_default_engine("nope"))
         core.config["feature_compare"] = False
         self.assertFalse(api.compare(msg["id"], ["google"])["ok"])
@@ -1962,6 +2004,45 @@ class MacFixTests(unittest.TestCase):
         self.assertIsNone(report["wow_window"])
         self.assertTrue(os.path.exists(report["report_file"]))
         self.assertTrue(report["report_file"].startswith(tmp))
+
+    def test_choose_engine(self):
+        import store
+        tmp = tempfile.mkdtemp()
+        store.CONFIG_PATH = os.path.join(tmp, "config.json")
+        store.HISTORY_PATH = os.path.join(tmp, "history.json")
+        import inimwhisper
+        config = store.load_config()
+        config["engines"] = ["google", "mymemory", "gemini"]
+        core = inimwhisper.Core(config)
+        self.assertNotIn("lingva", engines.ENGINES)
+        self.assertEqual(core.current_engine(), "google")
+        self.assertEqual(core.choose_engine("next"), engines.ENGINES["mymemory"].name)
+        self.assertEqual(config["engines"][:2], ["mymemory", "google"])
+        self.assertIsNone(core.choose_engine("gemini"))            # no key yet
+        config["engine_settings"]["gemini"] = {"key": "k" * 39}
+        label = core.choose_engine("gemini", "gemini-2.5-flash")
+        self.assertEqual(label, "Gemini · gemini-2.5-flash")
+        self.assertEqual(config["engines"][0], "gemini")
+        self.assertEqual(config["engine_settings"]["gemini"]["model"], "gemini-2.5-flash")
+        self.assertIsNone(core.choose_engine("nope"))
+        api = inimwhisper.Api(core)
+        self.assertTrue(api.choose_engine("google")["ok"])
+        self.assertEqual(core.current_engine(), "google")
+        self.assertIn("gemini-flash-latest", engines.ENGINES["gemini"].models)
+
+    def test_mac_upscaled_strip(self):
+        """A Mac that draws the game at a lower resolution and scales it up:
+        blurred, speckled 6-pixel blocks."""
+        blocks = bridge.encode(4, "M\twhisper\tWhisper\t\tPedro\tMAGE\t\tbonjour à tous")
+        img = bridge.render(blocks, 3.0, size=(500, 140))
+        from PIL import Image
+        big = np.asarray(Image.fromarray(img).resize((img.shape[1] * 2, img.shape[0] * 2), Image.BILINEAR))
+        rng = np.random.default_rng(1)
+        noisy = (big.astype(int) + rng.integers(-10, 11, big.shape)).clip(0, 255).astype(np.uint8)
+        notes = []
+        found = bridge.find_grid(noisy, notes)
+        self.assertIsNotNone(found, notes)
+        self.assertEqual(bridge.decode(noisy, *found)[0], 4)
 
 
 if __name__ == "__main__":
