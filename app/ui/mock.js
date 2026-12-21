@@ -13,9 +13,8 @@
   const FAKE_EN = { es: "¡Voy en camino! Dame 2 minutos", de: "Ich bin unterwegs! Gib mir 2 Minuten", fr: "J'arrive ! Donne-moi 2 minutes", ru: "Уже иду! Дай мне 2 минуты", tr: "Geliyorum! 2 dakika ver", pt: "Estou a caminho! Me dá 2 minutos" };
   const ENGINES = [
     { id: "google", name: "Google (web)", kind: "mt", needs: [], signup: "", note: "Free, no key.", defaults: {} },
-    { id: "lingva", name: "Lingva", kind: "mt", needs: [], signup: "", note: "Free, no key.", defaults: { url: "https://lingva.ml" } },
     { id: "mymemory", name: "MyMemory", kind: "mt", needs: [], signup: "", note: "Free, 5,000 characters a day.", defaults: { email: "" } },
-    { id: "gemini", name: "Gemini", kind: "ai", needs: ["key"], signup: "https://aistudio.google.com/apikey", note: "Free key from Google AI Studio.", defaults: { model: "gemini-flash-lite-latest" } },
+    { id: "gemini", name: "Gemini", kind: "ai", needs: ["key"], signup: "https://aistudio.google.com/apikey", note: "Free key from Google AI Studio.", defaults: { model: "gemini-flash-lite-latest" }, models: ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"] },
     { id: "openrouter", name: "OpenRouter", kind: "ai", needs: ["key", "model"], signup: "https://openrouter.ai/keys", note: "", defaults: { model: "openrouter/free" } },
     { id: "azure", name: "Microsoft Translator", kind: "mt", needs: ["key"], signup: "https://portal.azure.com", note: "", defaults: { region: "" } },
     { id: "cloudflare", name: "Cloudflare Workers AI", kind: "mt", needs: ["account", "key"], signup: "https://dash.cloudflare.com/profile/api-tokens", note: "", defaults: { account: "", model: "@cf/meta/m2m100-1.2b" } },
@@ -44,7 +43,7 @@
     constructor() {
       this.id = 1; this.events = []; this.convs = new Map(); this.msgs = new Map();
       this.config = {
-        my_language: "auto", ui_language: EN ? "en" : "tr", engines: ["google", "lingva", "mymemory"], engine_settings: {},
+        my_language: "auto", ui_language: EN ? "en" : "tr", engines: ["google", "gemini", "mymemory"], engine_settings: { gemini: { key: "demo" } },
         ai_context: true, show_original: true, show_untranslated: true, back_translate: true, chat_prefix: true,
         jump_to_wow: false, save_history: true, history_days: 30, always_on_top: false, theme: "midnight", font_scale: 1, chat_scale: 1,
         sound: "chime", sound_groups: false, flash_window: true, channels_tab: true,
@@ -145,7 +144,7 @@
     async focus_wow() { return false; }
     async choose_wow_folder() { return { ok: true, path: "/Applications/World of Warcraft" }; }
     async open_screen_settings() { return true; }
-    async check_connection() { return { app: "1.4.1", screen_access: true, wow_window: [0, 0, 2880, 1800], picture: { size: [1296, 810], brightness: 41.2 }, strip_found: true, strip_read: true }; }
+    async check_connection() { return { app: "1.4.2", screen_access: true, wow_window: [0, 0, 2880, 1800], picture: { size: [1296, 810], brightness: 41.2 }, strip_found: true, strip_read: true }; }
     static tone(text) {
       if (/jaja|haha/i.test(text)) return { tone: "joking", tone_sure: true };
       if (/stp|please|por favor/i.test(text)) return { tone: "friendly", tone_sure: false };
@@ -174,12 +173,17 @@
     async compare(id, ids) {
       const m = this.find(id);
       await new Promise((r) => setTimeout(r, 500));
-      const alt = { google: m.tr, lingva: m.tr && m.tr.replace(/!/g, "."), mymemory: m.tr && m.tr.toLowerCase() };
+      const alt = { google: m.tr, gemini: m.tr && m.tr.replace(/!/g, "."), mymemory: m.tr && m.tr.toLowerCase() };
       return { ok: true, id, text: m.text, results: ids.map((e, i) => e === "mymemory" && /loup|wolf/.test(m.text)
         ? { engine: e, error: "daily limit reached", ms: 140 }
         : { engine: e, text: alt[e] || m.tr, ms: 180 + 220 * i, cached: e === m.engine, lang: m.lang }) };
     }
     async choose_translation(id, text, engine) { const m = this.find(id); Object.assign(m, { tr: text, engine }); this.events.push({ t: "upd", m: this.view(m), conv: { ...this.convs.get(m.conv) } }); return true; }
+    async choose_engine(e, model) {
+      if (model) this.config.engine_settings[e] = { ...(this.config.engine_settings[e] || {}), model };
+      this.config.engines = [e, ...this.config.engines.filter((x) => x !== e)];
+      return { ok: true, label: e, state: await this.get_state() };
+    }
     async make_default_engine(e) { this.config.engines = [e, ...this.config.engines.filter((x) => x !== e)]; return true; }
     async stats(period) {
       const d = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -194,11 +198,11 @@
         pairs: [["es>" + MINE, 4 * k], ["fr>" + MINE, 2 * k], [MINE + ">es", 2], ["de>" + MINE, k], ["tr>en", 1], ["en>tr", 0]],
         tr_en: 1, en_tr: 0,
         engines: [{ id: "google", name: "Google (web)", calls: 6 * k, errors: 0, avg_ms: 310, success: 100, chosen: 1, resting: false },
-          { id: "lingva", name: "Lingva", calls: 2 * k, errors: k > 1 ? 3 : 0, avg_ms: 620, success: k > 1 ? 85 : 100, chosen: 0, resting: false },
+          { id: "gemini", name: "Gemini", calls: 2 * k, errors: k > 1 ? 3 : 0, avg_ms: 620, success: k > 1 ? 85 : 100, chosen: 0, resting: false },
           { id: "mymemory", name: "MyMemory", calls: k, errors: 1, avg_ms: 480, success: k > 1 ? 90 : 0, chosen: 0, resting: true }],
         avg_ms: 395, series, errors: [{ ts: now() - 300, engine: "mymemory", text: "daily limit reached" }],
         last_translation: now() - 12, conversations: this.convs.size, pending: 0, status: "connected",
-        chain: ["Google (web)", "Lingva"], resting: [{ name: "MyMemory", seconds: 420, why: "daily limit reached" }],
+        chain: ["Google (web)", "Gemini"], resting: [{ name: "MyMemory", seconds: 420, why: "daily limit reached" }],
         calls_last_minute: 3, calls_per_minute: 40, enabled: true };
     }
     async reset_stats() { this.statsData = { recv: 0, ok: 0 }; return this.stats("day"); }

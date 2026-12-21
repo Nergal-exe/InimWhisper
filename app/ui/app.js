@@ -123,6 +123,7 @@ async function refreshTranslator() {
 function handleEvent(ev) {
   if (ev.t === "status") { S.status = ev.status; renderStatus(); }
   else if (ev.t === "hello") { S.player = ev.player; S.my = ev.my_language; renderStatus(); renderLangbar(); }
+  else if (ev.t === "engine") { if (ev.config) S.cfg = ev.config; refreshTranslator(); }
   else if (ev.t === "notify") { playSound(S.cfg.sound); }
   else if (ev.t === "marks") { renderSaved(); }
   else if (ev.t === "del") {
@@ -266,8 +267,36 @@ function renderStatus() {
   $("status-text").textContent = text;
   const resting = Object.keys(S.resting || {});
   const firstReady = S.chain.find((id) => !resting.includes(id));
-  $("status-engine").textContent = firstReady ? engineName(firstReady) : (S.chain.length ? T("engineResting", S.chain.length) : "—");
-  $("status-engine").title = S.chain.map(engineName).join(" › ");
+  $("status-engine").textContent = (firstReady ? engineLabel(firstReady) : (S.chain.length ? T("engineResting", S.chain.length) : "—")) + " ▾";
+  $("status-engine").title = T("pickEngineTip") + "\n" + S.chain.map(engineName).join(" › ");
+}
+
+// The quick engine and model picker (the engine name at the bottom left).
+function engineMenu(anchor) {
+  // a local engine (Ollama...) only once it is turned on: it may not be running
+  const ready = S.engines.filter((en) => engineReady(en, S.cfg) && (S.chain.includes(en.id) || !S.localEngines.includes(en.id)));
+  const order = (id) => { const i = S.chain.indexOf(id); return i < 0 ? 99 : i; };
+  ready.sort((a, b) => order(a.id) - order(b.id));
+  const current = S.chain[0];
+  const items = [{ heading: T("pickEngine") }];
+  for (const en of ready) {
+    const chosen = String((((S.cfg.engine_settings || {})[en.id] || {}).model) || (en.defaults || {}).model || "");
+    const models = en.kind === "ai" && (en.models || []).length ? [...new Set([chosen, ...en.models].filter(Boolean))] : [""];
+    for (const model of models) {
+      const on = en.id === current && (!model || model === chosen);
+      items.push({ label: (on ? "✓ " : "   ") + en.name + (model ? " · " + model : ""), run: () => chooseEngine(en.id, model) });
+    }
+  }
+  items.push({ sep: true }, { label: T("moreEngines"), run: () => openSettings("engines") });
+  const r = anchor.getBoundingClientRect();
+  const menu = $("context-menu");
+  showMenu(menu, r.left, r.top, items, anchor);
+  menu.style.top = Math.max(6, r.top - menu.offsetHeight - 6) + "px";
+}
+
+async function chooseEngine(id, model) {
+  const r = await S.api.choose_engine(id, model || "");
+  if (r && r.state) { applyState(r.state); renderStatus(); }
 }
 
 function contactMenu(c, x, y) {
@@ -878,7 +907,10 @@ function pageEngines(box) {
     for (const [name, label, type] of fields) {
       body.append(h("div", { class: "row" }, h("label", { text: label, for: `f-${en.id}-${name}` }),
         h("input", { id: `f-${en.id}-${name}`, type, value: s[name] ?? en.defaults[name] ?? "", spellcheck: "false",
+          list: name === "model" && (en.models || []).length ? `models-${en.id}` : null,
           placeholder: (en.env || []).includes(name) ? T("fromEnv") : en.defaults[name] || "", oninput: (e) => { s[name] = e.target.value.trim(); } })));
+      if (name === "model" && (en.models || []).length)
+        body.append(h("datalist", { id: `models-${en.id}` }, ...en.models.map((m) => h("option", { value: m }))));
     }
     const result = h("span", { class: "test-result" });
     body.append(h("div", { class: "actions" },
@@ -995,6 +1027,7 @@ function bindStatic() {
     draftTimer = setTimeout(() => S.api.save_draft(id, value), 600);
   });
   $("btn-quick").addEventListener("click", quickMenu);
+  $("status-engine").addEventListener("click", (e) => engineMenu(e.currentTarget));
   $("btn-pin").addEventListener("click", () => setContact(S.active, "pinned", !contactCfg(S.active).pinned));
   $("btn-mute").addEventListener("click", () => setContact(S.active, "muted", !contactCfg(S.active).muted));
   document.addEventListener("click", (e) => {

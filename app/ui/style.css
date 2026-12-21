@@ -154,7 +154,13 @@ svg { width: 18px; height: 18px; fill: currentColor; }
 .status.connected .dot { background: var(--ok); }
 .status.warn .dot { background: #f0a440; }
 .status.warn { cursor: help; }
-.status-engine { margin-left: auto; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-engine {
+  margin-left: auto; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; max-width: 55%; font: inherit; background: none; border: 1px solid transparent;
+  border-radius: var(--r-s, 6px); padding: 2px 6px; cursor: pointer;
+}
+.status-engine:hover, .status-engine:focus-visible { color: var(--text); border-color: var(--line); }
+#context-menu { max-height: 70vh; overflow-y: auto; }
 
 /* ---------- conversation ---------- */
 .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
