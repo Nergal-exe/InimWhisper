@@ -1,5 +1,5 @@
 """WoW chat shorthand -> plain words, before a line goes to a classic machine
-translation engine (Google, Lingva, MyMemory, LibreTranslate, DeepL).
+translation engine (Google, MyMemory, LibreTranslate, DeepL).
 
 Those engines translate "falta tanque y heal pra dg" far better once it reads
 "falta tanque y healer para dungeon". AI engines (Gemini, Groq, Ollama...)

@@ -117,7 +117,7 @@ class WebOverlay(threading.Thread):
             else:
                 self.state = (kind, text or "", back or "")
                 self.state_until = (0.0 if kind == "hint" else time.time() + (
-                    overlay.WAIT_SECONDS if kind == "wait" else 2.5 if kind == "sent" else 8))
+                    overlay.WAIT_SECONDS if kind == "wait" else 2.5 if kind == "sent" else 4 if kind == "engine" else 8))
             self.dirty = True
 
     def set_enabled(self, on):

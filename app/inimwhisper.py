@@ -32,7 +32,7 @@ import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -223,6 +223,8 @@ class Core:
             self.on_request(obj)
         elif isinstance(obj, bridge.WindowPlace):
             self.on_place(obj)
+        elif isinstance(obj, bridge.ChooseEngine):
+            self.choose_engine(obj.engine, obj.model)
         elif isinstance(obj, bridge.DeleteConversation):
             conv = self.history.find_conv(obj.conv)
             if conv:
@@ -574,6 +576,50 @@ class Core:
         model = str(settings.get("model") or (getattr(en, "defaults", None) or {}).get("model") or "").strip()
         return f"{en.name} · {model}" if model else en.name
 
+    def choose_engine(self, engine_id, model=""):
+        """Make an engine (and model) the first one tried. engine_id may be
+        "next" or "prev": the next ready engine in the list. Returns its label,
+        or None when that engine can't be used (no key yet)."""
+        ready = [e.id for e in self.translator.chain()]
+        if engine_id in ("next", "prev"):
+            if not ready:
+                return None
+            engine_id = (ready[1] if len(ready) > 1 else ready[0]) if engine_id == "next" else ready[-1]
+            model = ""
+        cls = engines.ENGINES.get(engine_id)
+        if not cls:
+            return None
+        settings = dict((self.config.get("engine_settings") or {}).get(engine_id) or {})
+        model = str(model or "").strip()[:100]
+        if model and "model" in (set(cls.needs) | set(cls.defaults)):
+            settings["model"] = model
+        if not cls(settings).ready():
+            if self.overlay:
+                self.overlay.set_state("error", self.engine_label(engine_id) + " — " +
+                                       ("anahtar gerekli (Ayarlar)" if self.ui_language() == "tr"
+                                        else "needs a key (Settings)"))
+            return None
+        self.config.setdefault("engine_settings", {})[engine_id] = settings
+        chain = [e for e in (self.config.get("engines") or list(engines.DEFAULT_CHAIN)) if e != engine_id]
+        self.config["engines"] = [engine_id] + chain
+        store.save_config(self.config)
+        self.translator.resting.pop(engine_id, None)
+        label = self.engine_label(engine_id)
+        self.emit("engine", engine=engine_id, label=label, config=self.config)
+        if self.overlay:
+            self.overlay.set_state("engine", label)
+            self.push_overlay()
+        return label
+
+    def current_engine(self):
+        """The engine the next translation goes to first."""
+        now = time.time()
+        for e in self.translator.chain():
+            until = self.translator.resting.get(e.id, (0, ""))[0]
+            if until <= now:
+                return e.id
+        return ""
+
     def request_target(self, conv_id, lang):
         """The language to translate a reply into: the one chosen in the addon
         window, or (auto) the one this person writes in."""
@@ -608,8 +654,7 @@ class Core:
             elif m.get("state") in ("same", "off", "error"):
                 lines.append(("plain", m["text"], stamp, who, colour))
         auto = "oto" if self.ui_language() == "tr" else "auto"
-        used = next((m.get("engine") for m in reversed(self.history.messages(conv_id)[-50:])
-                     if m.get("engine") and m.get("tr")), "")
+        used = self.current_engine()
         self.overlay.set_conversation({
             "title": conv.get("title") or conv_id[2:],
             "color": BNET_COLOR if conv.get("bnet") else CLASS_COLORS.get(conv.get("cls", ""), ""),
@@ -832,6 +877,11 @@ class Api:
     def choose_translation(self, msg_id, text, engine_id):
         return self._core.choose_translation(int(msg_id), str(text or ""), str(engine_id or ""))
 
+    def choose_engine(self, engine_id, model=""):
+        """The quick engine picker: this engine (and model) first."""
+        label = self._core.choose_engine(str(engine_id or ""), str(model or ""))
+        return {"ok": bool(label), "label": label or "", "state": self.get_state()}
+
     def make_default_engine(self, engine_id):
         """Move an engine to the top of the list (Settings > Engines order)."""
         core = self._core
@@ -1024,7 +1074,8 @@ class Api:
             rgb = shot[:, :, [2, 1, 0]]
             report["picture"] = {"size": [int(rgb.shape[1]), int(rgb.shape[0])],
                                  "brightness": round(float(rgb.mean()), 1)}
-            found = bridge.find_grid(rgb)
+            notes = []
+            found = bridge.find_grid(rgb, notes)
             report["strip_found"] = bool(found)
             if found:
                 report["strip"] = [round(float(v), 2) for v in found]
@@ -1032,9 +1083,30 @@ class Api:
             else:
                 magenta, green = bridge._masks(rgb)
                 report["marker_pixels"] = {"magenta": int(magenta.sum()), "green": int(green.sum())}
+                report["near_misses"] = notes
+                report["magenta_runs"] = self._magenta_runs(rgb, magenta)
         except Exception as exc:
             rgb, report["capture_error"] = None, repr(exc)[:300]
         return self._save_check(report, rgb)
+
+    @staticmethod
+    def _magenta_runs(rgb, magenta, most=6):
+        """Where magenta shows up, and the colours right after it: for a strip
+        that is there but isn't recognised."""
+        import numpy as np
+        out = []
+        for y in np.flatnonzero(magenta.any(axis=1))[::4]:
+            starts, lengths = bridge._runs(magenta[y])
+            for x, w in zip(starts, lengths):
+                if w < 2:
+                    continue
+                step = max(1, int(w))
+                after = [rgb[y, min(x + k * step, rgb.shape[1] - 1)].tolist() for k in range(6)]
+                out.append({"at": [int(x), int(y)], "length": int(w), "colours": after})
+                break
+            if len(out) >= most:
+                break
+        return out
 
     @staticmethod
     def _save_check(report, rgb):

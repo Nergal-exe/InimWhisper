@@ -36,16 +36,17 @@ STATES = {   # background, title colour
     "flash": ("#1f6b3c", "#ffffff"),
     "error": ("#3a1616", "#ff8a80"),
     "sent": ("#152a1c", "#7ee2a0"),
+    "engine": ("#16243a", "#8ab4ff"),
     "hint": (BG, DIM),
 }
 
 WORDS = {
     "tr": {"wait": "Çevriliyor…", "ready": "✓ Çeviri hazır — Ctrl+V", "error": "Çevrilemedi",
-           "sent": "Gönderildi ✓", "hint": "Enter: çevir · Ctrl+V: gönder",
+           "sent": "Gönderildi ✓", "engine": "Çeviri motoru", "hint": "Enter: çevir · Ctrl+V: gönder",
            "pick": "Soldan bir konuşma seç.", "none": "Henüz çeviri yok.",
            "you": "Sen", "auto": "oto"},
     "en": {"wait": "Translating…", "ready": "✓ Translation ready — Ctrl+V", "error": "Couldn't translate",
-           "sent": "Sent ✓", "hint": "Enter: translate · Ctrl+V: send",
+           "sent": "Sent ✓", "engine": "Translation engine", "hint": "Enter: translate · Ctrl+V: send",
            "pick": "Pick a conversation on the left.", "none": "No translations yet.",
            "you": "You", "auto": "auto"},
 }
@@ -318,7 +319,7 @@ class Overlay(threading.Thread):
             self._beep()
         else:
             self.state = (kind, text, back)
-            self.state_until = time.time() + (2.5 if kind == "sent" else 8 if kind == "error" else 0)
+            self.state_until = time.time() + (2.5 if kind == "sent" else 4 if kind == "engine" else 8 if kind == "error" else 0)
             if kind == "hint":
                 self.state_until = 0.0
             elif kind == "wait":

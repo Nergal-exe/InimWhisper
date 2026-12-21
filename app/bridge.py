@@ -143,8 +143,10 @@ def _measure(magenta, green, x, y, size):
     return sx, sy
 
 
-def find_grid(img):
-    """Find the strip in an H x W x 3 RGB image -> (x0, y0, bw, bh) or None."""
+def find_grid(img, notes=None):
+    """Find the strip in an H x W x 3 RGB image -> (x0, y0, bw, bh) or None.
+    notes: a list to get, for the connection check, why places that looked
+    like the strip's start weren't it."""
     magenta, green = _masks(img)
     rows = np.flatnonzero(magenta.any(axis=1))
     width = img.shape[1]
@@ -174,20 +176,37 @@ def find_grid(img):
                 continue
             measured = _measure(magenta, green, x, y, size)
             if not measured:
+                if notes is not None and len(notes) < 5:
+                    notes.append({"start": [int(x), int(y)], "block": round(size, 2), "why": "no end marker"})
                 continue
             sx, sy = measured
-            if not _calibration_ok(_sample(img, x, y, sx, sy)):
+            values = _sample(img, x, y, sx, sy)
+            if not _calibration_ok(values):
+                if notes is not None and len(notes) < 5:
+                    notes.append({"start": [int(x), int(y)], "block": [round(sx, 2), round(sy, 2)],
+                                  "why": "grey blocks unreadable",
+                                  "greys": None if values is None else values[4:20].tolist()})
                 continue
             return float(x), float(y), sx, sy
     return None
 
 
 def _sample(img, x0, y0, sx, sy):
+    """The colour of every block: its middle pixel, or for blocks of 5 pixels
+    and more the average of a few pixels around the middle (a Mac may scale
+    the game's picture up, which blurs and speckles the edges)."""
     xs = (x0 + (_cols + 0.5) * sx).astype(int)
     ys = (y0 + (_rows + 0.5) * sy).astype(int)
     if xs.max() >= img.shape[1] or ys.max() >= img.shape[0] or xs.min() < 0 or ys.min() < 0:
         return None
-    return img[ys, xs, :3].astype(np.int16)
+    if min(sx, sy) < 5:
+        return img[ys, xs, :3].astype(np.int16)
+    dx, dy = max(1, int(sx * 0.2)), max(1, int(sy * 0.2))
+    total = np.zeros((BLOCKS, 3), dtype=np.int32)
+    for oy in (-dy, 0, dy):
+        for ox in (-dx, 0, dx):
+            total += img[np.clip(ys + oy, 0, img.shape[0] - 1), np.clip(xs + ox, 0, img.shape[1] - 1), :3]
+    return np.rint(total / 9).astype(np.int16)
 
 
 def _calibration_ok(values):
@@ -301,6 +320,14 @@ class ChatLine:
 
 
 @dataclass
+class ChooseEngine:
+    """The addon asked for another translation engine: an engine id, or
+    "next" / "prev" (the next one in the list), and maybe a model."""
+    engine: str
+    model: str = ""
+
+
+@dataclass
 class DeleteConversation:
     """The addon window deleted a conversation: forget its history here too."""
     conv: str
@@ -354,6 +381,12 @@ def parse_payload(text: str):
         if lang != "auto" and not LANG_CODE.match(lang):
             return None
         return TranslateRequest(int(req_id), conv, lang, text[:600])
+    if kind == "E" and len(parts) >= 2:
+        engine = parts[1].strip().lower()
+        model = parts[2].strip() if len(parts) > 2 else ""
+        if not re.fullmatch(r"[a-z]{2,20}", engine) or len(model) > 100 or not model.isprintable():
+            return None
+        return ChooseEngine(engine, model)
     if kind == "D" and len(parts) >= 2:
         return DeleteConversation(parts[1]) if _conv_ok(parts[1]) else None
     if kind == "P" and len(parts) >= 6:

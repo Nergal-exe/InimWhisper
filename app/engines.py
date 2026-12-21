@@ -1,6 +1,6 @@
 """Translation engines and the fallback chain.
 
-Free, no key:      Google (web), Lingva (open Google front-end), MyMemory
+Free, no key:      Google (web), MyMemory
 Free with a key:   Gemini (Google AI Studio), OpenRouter (free router),
                    Groq, Cerebras, Mistral, Microsoft Azure Translator
                    (2M characters a month), Cloudflare Workers AI, DeepL Free,
@@ -145,6 +145,7 @@ class Engine:
     signup = ""            # where to get a free key
     note = ""
     defaults: dict = {}
+    models: tuple = ()     # suggested model names (any other name can be typed in)
 
     def __init__(self, settings: dict):
         self.s = {**self.defaults, **{k: v for k, v in (settings or {}).items() if v not in ("", None)}}
@@ -183,35 +184,6 @@ class GoogleWeb(Engine):
             raise EngineError("unexpected answer") from None
         lang = data[2] if len(data) > 2 and isinstance(data[2], str) else (source or "?")
         return lang, out
-
-
-class Lingva(Engine):
-    id, name = "lingva", "Lingva"
-    note = "Free, no key. Open-source front-end for Google; tries several public servers."
-    defaults = {"url": "https://lingva.ml, https://lingva.lunar.icu, "
-                       "https://translate.plausibility.cloud"}
-
-    @staticmethod
-    def _code(c):
-        return {"zh-CN": "zh", "zh-TW": "zh_HANT"}.get(c, base(c))
-
-    def translate(self, text, target, source=None, context=None):
-        errors = []
-        for server in [u.strip().rstrip("/") for u in self.s["url"].split(",") if u.strip()]:
-            url = "%s/api/v1/%s/%s/%s" % (server, self._code(source) if source else "auto",
-                                          self._code(target), urllib.parse.quote(text, safe=""))
-            try:
-                data = http_json(url, timeout=5)
-            except RateLimited:
-                raise
-            except EngineError as exc:
-                errors.append(str(exc))
-                continue
-            out = data.get("translation")
-            if out:
-                lang = ((data.get("info") or {}).get("detectedSource") or source or "?")
-                return lang, out
-        raise EngineError("no Lingva server answered" + (f" ({errors[-1]})" if errors else ""))
 
 
 class MyMemory(Engine):
@@ -338,6 +310,7 @@ class Gemini(Engine):
     signup = "https://aistudio.google.com/apikey"
     note = "Free key from Google AI Studio (no card). Best free choice for slang."
     defaults = {"model": "gemini-flash-lite-latest"}
+    models = ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash")
     # tried in order when the chosen model name doesn't exist (any more)
     FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
                        "gemini-2.5-flash-lite", "gemini-flash-latest")
@@ -413,6 +386,7 @@ class Groq(OpenAICompatible):
     signup = "https://console.groq.com/keys"
     note = "Free key, very fast. Daily request limits per model."
     defaults = {"model": "llama-3.3-70b-versatile"}
+    models = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b")
 
 
 class OpenRouter(OpenAICompatible):
@@ -422,6 +396,7 @@ class OpenRouter(OpenAICompatible):
     note = ("Free key. 'openrouter/free' picks a working free model by itself. "
             "50 free requests a day (1,000 after a one-time $10 top-up), 20 a minute.")
     defaults = {"model": "openrouter/free"}
+    models = ("openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "deepseek/deepseek-chat-v3-0324:free", "google/gemma-3-27b-it:free")
 
 
 class Cerebras(OpenAICompatible):
@@ -430,6 +405,7 @@ class Cerebras(OpenAICompatible):
     signup = "https://cloud.cerebras.ai"
     note = "Free key with a generous daily token allowance."
     defaults = {"model": "llama-3.3-70b"}
+    models = ("llama-3.3-70b", "llama3.1-8b", "gpt-oss-120b", "qwen-3-32b")
 
 
 class Mistral(OpenAICompatible):
@@ -438,6 +414,7 @@ class Mistral(OpenAICompatible):
     signup = "https://console.mistral.ai/api-keys"
     note = "Free 'Experiment' plan; good with European languages."
     defaults = {"model": "mistral-small-latest"}
+    models = ("mistral-small-latest", "mistral-medium-latest", "mistral-large-latest", "open-mistral-nemo")
 
 
 class Ollama(OpenAICompatible):
@@ -525,6 +502,7 @@ class Claude(Engine):
     signup = "https://console.anthropic.com"
     note = "Paid (small cost per line). Excellent with slang."
     defaults = {"model": "claude-haiku-5-5"}
+    models = ("claude-haiku-5-5", "claude-sonnet-5-5")
 
     def translate(self, text, target, source=None, context=None):
         body = {
@@ -542,10 +520,10 @@ class Claude(Engine):
 
 
 ENGINES = {cls.id: cls for cls in (
-    GoogleWeb, Lingva, MyMemory, Gemini, OpenRouter, Groq, Cerebras, Mistral, AzureTranslator,
+    GoogleWeb, MyMemory, Gemini, OpenRouter, Groq, Cerebras, Mistral, AzureTranslator,
     CloudflareAI, Ollama, LMStudio, LibreTranslate, DeepL, CustomAI, Claude)}
 
-DEFAULT_CHAIN = ["google", "mymemory", "lingva"]
+DEFAULT_CHAIN = ["google", "mymemory"]
 
 # Game words that should reach the other player unchanged.
 DEFAULT_GLOSSARY = [
@@ -623,7 +601,7 @@ def restore(text: str, found: list[str]) -> str | None:
 def describe_engines():
     """For the settings screen."""
     return [{"id": c.id, "name": c.name, "kind": c.kind, "needs": list(c.needs),
-             "signup": c.signup, "note": c.note, "defaults": dict(c.defaults),
+             "signup": c.signup, "note": c.note, "defaults": dict(c.defaults), "models": list(c.models),
              "env": [f for f in c.env_fields() if os.environ.get(c.env_name(f), "").strip()]}
             for c in ENGINES.values()]
 
