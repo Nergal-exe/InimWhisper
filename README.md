@@ -534,7 +534,6 @@ translates a sample line and shows how long it took.
 | **LibreTranslate** | Free, open source | Your own server | `docker run -p 5000:5000 libretranslate/libretranslate` |
 | **Google (web)** | Free | Nothing | On by default. Unofficial endpoint that may stop working at any time |
 | **MyMemory** | Free | Nothing (optional e-mail) | 5,000 characters a day, 50,000 with an e-mail address |
-| **Lingva** | Free | Nothing | Open-source Google front end. Public servers are often down, so it is last in the default chain |
 | **DeepL** | 500,000 characters a month free | Account | |
 | **Claude** | Paid | Anthropic account | |
 | **Custom** | — | Optional key | Any OpenAI-compatible server |
@@ -594,6 +593,8 @@ Type these in the WoW chat box. `/inimwhisper` works as well as `/iw`.
 | `/iw status` | Shows whether sending is on, how many lines are waiting, how many lines the filters hid, and whether the strip is visible |
 | `/iw lang en` / `/iw lang tr` | Language of the addon's messages and slang hints (English or Turkish) |
 | `/iw gloss` | Turns the slang hints in your chat frame on or off |
+| `/iw engine [next / gemini / groq ...] [model]` | Switches the app's translation engine (also the **Engine** button in the window, or click the engine name at the bottom of the app) |
+| `/iw size <2-12>` | Size of the strip's blocks in pixels (3, or 6 on a Mac). Make it bigger if the app can't read the strip |
 | `/iw autohide` | Shows the strip only while lines are being sent (on by default). Turn it off to keep the strip on screen all the time |
 | `/iw move` | Unlocks the strip so you can drag it; type it again to lock it |
 | `/iw reset` | Puts the strip back in the bottom-left corner |
@@ -878,7 +879,7 @@ answer to your request; the tag is removed before sending.
 the app to send data into the game. The translation box is drawn next to the
 window instead, and follows it.
 
-**Is it free?** Yes, completely (GPLv3). Google (web), MyMemory and Lingva
+**Is it free?** Yes, completely (GPLv3). Google (web) and MyMemory
 need no key; Gemini, OpenRouter, Groq and others have free keys.
 
 **Does it cost my free AI quota on busy channels?** Not by default: AI engines

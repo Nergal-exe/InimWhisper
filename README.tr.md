@@ -510,7 +510,6 @@ düğmesi vardır.
 | **LibreTranslate** | Ücretsiz, açık kaynak | Kendi sunucun | |
 | **Google (web)** | Ücretsiz | Hiçbir şey | Varsayılan açık; resmî olmayan adres |
 | **MyMemory** | Ücretsiz | Hiçbir şey | Günde 5.000 karakter |
-| **Lingva** | Ücretsiz | Hiçbir şey | Genel sunucular sık kapanır |
 | **DeepL** | Ayda 500.000 karakter ücretsiz | Hesap | |
 | **Claude** | Ücretli | Anthropic hesabı | |
 | **Özel** | — | İsteğe bağlı anahtar | OpenAI uyumlu herhangi bir sunucu |
@@ -560,6 +559,8 @@ Oyunun sohbet kutusuna yaz. `/iw` yerine `/inimwhisper` da olur.
 | `/iw status` | Gönderme durumu, bekleyen satırlar, gizlenen satırlar, şeridin görünürlüğü |
 | `/iw lang en` / `/iw lang tr` | Addon mesajlarının ve argo ipuçlarının dili |
 | `/iw gloss` | Sohbet penceresindeki argo ipuçlarını açar/kapatır |
+| `/iw motor [next / gemini / groq ...] [model]` | Programın çeviri motorunu değiştir (penceredeki **Motor** düğmesi ya da programın altındaki motor adı da olur) |
+| `/iw size <2-12>` | Şerit bloklarının piksel boyu (3; Mac'te 6). Program şeridi okuyamıyorsa büyüt |
 | `/iw autohide` | Şeridi yalnızca gönderirken göster (varsayılan açık) |
 | `/iw move` / `/iw reset` | Şeridi taşı / sol alt köşeye geri koy |
 | `/iw channel <tür>` | Bir sohbet türünü aç/kapat: `say`, `yell`, `whisper`, `party`, `raid`, `guild`, `officer`, `instance`, `channel` |
@@ -717,7 +718,7 @@ göndermeden önce silinir.
 programın oyuna veri göndermesi gerekirdi. Bunun yerine çeviri kutusu
 pencerenin yanına çizilir ve onu izler.
 
-**Ücretsiz mi?** Evet, tamamen (GPLv3). Google (web), MyMemory ve Lingva
+**Ücretsiz mi?** Evet, tamamen (GPLv3). Google (web) ve MyMemory
 anahtar istemez; Gemini, OpenRouter, Groq ve diğerlerinin ücretsiz
 anahtarları var.
 
