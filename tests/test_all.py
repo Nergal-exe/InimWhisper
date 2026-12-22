@@ -575,10 +575,12 @@ class ReaderTests(unittest.TestCase):
         self.draw("line 0", seq=0)
         statuses, lines = self.start(lambda: "any")
         self.assertTrue(self.wait_for(lambda: lines))
+        start = time.time()
         for i in range(1, 60):           # a new line every frame: far faster than the addon
             self.draw(f"line {i}", seq=i)
             time.sleep(0.02)
-        self.assertLessEqual(len(lines), bridge.BridgeReader.MAX_LINES_PER_SECOND * 2 + 2)
+        seconds = int(time.time() - start) + 1   # a busy machine takes longer for the same lines
+        self.assertLessEqual(len(lines), bridge.BridgeReader.MAX_LINES_PER_SECOND * seconds + 2)
 
 
 class SecurityTests(unittest.TestCase):
@@ -1604,19 +1606,82 @@ class MacTests(unittest.TestCase):
         win = types.SimpleNamespace(gui=gui, uid="m")
         with mock.patch.object(inimwhisper.sys, "platform", "darwin"):
             self.assertTrue(inimwhisper.Api._page_url(win).endswith("ui/index.html"))
-        self.assertIn("would wait", str(self._raises(lambda: inimwhisper.Api._page_url(win))))
-        # and the overlay window is not created off every screen
+        with mock.patch.object(inimwhisper.sys, "platform", "win32"):
+            self.assertIn("would wait", str(self._raises(lambda: inimwhisper.Api._page_url(win))))
+
+    def test_box_never_takes_the_front(self):
+        """The Mac box is a non-activating panel. pywebview's show() makes the
+        app the active one: with WoW full screen that threw you out of the
+        game every time the box appeared (seen on a real Mac)."""
+        import types
         import overlay_web
-        made = {}
-        fake = types.SimpleNamespace(create_window=lambda *a, **k: made.update(k) or types.SimpleNamespace(
-            events=types.SimpleNamespace(loaded=types.SimpleNamespace(__iadd__=lambda self, f: self))))
-        box = overlay_web.WebOverlay("tr", area=lambda: None, in_front=lambda: False, sound=False)
-        try:
-            box.create_window(fake)
-        except Exception:
-            pass
-        self.assertNotIn("x", made)
-        self.assertTrue(made.get("hidden"))
+        calls = []
+
+        class Thing:
+            """Stands in for any AppKit object: notes what is called on it."""
+            def __init__(self, name):
+                self.name = name
+
+            def __getattr__(self, attr):
+                def call(*args):
+                    calls.append((self.name, attr, args))
+                    return self
+                return call
+
+        def screen(x, y, w, h):
+            return types.SimpleNamespace(frame=lambda: types.SimpleNamespace(
+                origin=types.SimpleNamespace(x=x, y=y), size=types.SimpleNamespace(width=w, height=h)))
+        appkit = types.ModuleType("AppKit")
+        for i, name in enumerate(["NSWindowStyleMaskBorderless", "NSWindowStyleMaskNonactivatingPanel",
+                                  "NSBackingStoreBuffered", "NSStatusWindowLevel", "NSViewWidthSizable",
+                                  "NSViewHeightSizable", "NSWindowAnimationBehaviorNone",
+                                  "NSWindowCollectionBehaviorCanJoinAllSpaces",
+                                  "NSWindowCollectionBehaviorFullScreenAuxiliary",
+                                  "NSWindowCollectionBehaviorStationary",
+                                  "NSWindowCollectionBehaviorIgnoresCycle"]):
+            setattr(appkit, name, 1 << i)
+        appkit.NSMakeRect = lambda *a: a
+        appkit.NSPanel = Thing("panel")
+        screens = [screen(0, 0, 3008, 1692), screen(3008, 200, 1920, 1080)]
+        appkit.NSScreen = types.SimpleNamespace(screens=lambda: screens)
+        webkit = types.ModuleType("WebKit")
+        webkit.WKWebView, webkit.WKWebViewConfiguration = Thing("view"), Thing("config")
+        tools, helper = types.ModuleType("PyObjCTools"), types.ModuleType("PyObjCTools.AppHelper")
+        helper.callAfter = lambda fn, *a: fn(*a)
+        tools.AppHelper = helper
+        with mock.patch.dict(sys.modules, {"AppKit": appkit, "WebKit": webkit, "PyObjCTools": tools,
+                                           "PyObjCTools.AppHelper": helper}):
+            front = [True]
+            box = overlay_web.WebOverlay("tr", area=lambda: (0, 0, 3008, 1692), in_front=lambda: front[0],
+                                         sound=False)
+            box.set_place(bridge.WindowPlace(True, 0.1, 0.1, 0.4, 0.5, ""))
+            box.panel = self.mac.BoxPanel(overlay_web.PAGE, 300, 300)
+            made = [c for c in calls if c[1].startswith("initWithContentRect")][0][2]
+            self.assertTrue(made[1] & appkit.NSWindowStyleMaskNonactivatingPanel)
+            behaviour = [c for c in calls if c[1] == "setCollectionBehavior_"][0][2][0]
+            self.assertTrue(behaviour & appkit.NSWindowCollectionBehaviorFullScreenAuxiliary)
+            self.assertTrue(behaviour & appkit.NSWindowCollectionBehaviorCanJoinAllSpaces)
+            self.assertIn(("panel", "setHidesOnDeactivate_", (False,)), calls)
+            box._position()
+            self.assertIn(("panel", "orderFrontRegardless", ()), calls)
+            x, y, w, h = [c for c in calls if c[1] == "setFrame_display_"][-1][2][0]
+            self.assertEqual(x, int(0.5 * 3008 + 8))
+            self.assertEqual(y + h, 1692 - int(0.1 * 1692))   # AppKit counts from the bottom
+            front[0] = False
+            box._position()
+            self.assertIn(("panel", "orderOut_", (None,)), calls)
+            names = " ".join(c[1] for c in calls)
+            self.assertNotIn("activateIgnoring", names)
+            self.assertNotIn("makeKey", names)
+            # a page that isn't loaded yet is drawn again on the next round
+            box.dirty = False
+            box._drawn(None)
+            self.assertTrue(box.dirty)
+            # the screen WoW is on decides about the title bar, not the one with the keyboard
+            self.assertEqual(self.mac._screen_height(screens, 1500, 800), 1692)
+            self.assertEqual(self.mac._screen_height(screens, 3500, 900), 1080)
+            box.stop()
+            self.assertIsNone(box.panel.panel)
 
     @staticmethod
     def _raises(fn):
@@ -2040,15 +2105,9 @@ class MacFixTests(unittest.TestCase):
         self.assertTrue(core.engine_label("gemini").endswith("· gemini-2.5-pro"))
         api = inimwhisper.Api(core)
         import winutil
-        old_area, old_home = winutil.wow_area, os.environ.get("USERPROFILE")
-        winutil.wow_area = lambda: None
-        os.environ["USERPROFILE"] = tmp
-        try:
+        with mock.patch.object(winutil, "wow_area", lambda: None), \
+                mock.patch.dict(os.environ, {"USERPROFILE": tmp, "HOME": tmp}):
             report = api.check_connection()
-        finally:
-            winutil.wow_area = old_area
-            if old_home is not None:
-                os.environ["USERPROFILE"] = old_home
         self.assertIsNone(report["wow_window"])
         self.assertTrue(os.path.exists(report["report_file"]))
         self.assertTrue(report["report_file"].startswith(tmp))
