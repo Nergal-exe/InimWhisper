@@ -747,17 +747,18 @@ translation.
 | | |
 |---|---|
 | Read or change game files | ✔ Never. The app only sees the screen pixels of the WoW window |
-| Read or write game memory | ✔ Never. It doesn't open the game process; it finds the WoW window by its title |
+| Read or write game memory | ✔ Never. On Windows it finds the WoW window by its title. If you set your WoW folder in the settings, it also asks Windows for the path of the program a window belongs to, the same path Task Manager shows. That request gives no access to memory. On a Mac it uses the window list and app information macOS gives every app |
 | Send keys, clicks or other input to the game | ✔ Never. Replies go to the clipboard and you paste them |
 | Automate gameplay | ✔ Never. The addon only listens to chat events, draws the strip and shows its window |
-| Send chat by itself | ✔ Never. A message leaves the InimWhisper window only when you press Ctrl+V (or Enter with "As typed"), to the conversation that is open: a person, your group or a channel you are in, like any messenger addon. No protected functions |
-| Talk to other players' add-ons in the background | To a person you whisper with, the window sends one small, invisible add-on message at most every 5 minutes: "I use InimWhisper", with your level, class, race and zone. If they use it too, they answer the same way and both windows show "uses InimWhisper". Between two InimWhisper users it can also send a reaction you chose, and "typing…" at most once every 5 seconds while you type; both can be turned off. Nothing else is ever sent this way |
+| Send chat by itself | ✔ Never. A message leaves the InimWhisper window only when you press Ctrl+V (or Enter or the send button with "As typed"), to the conversation that is open: a person, your group or a channel you are in, like any messenger addon. No protected functions |
+| Talk to other players' add-ons in the background | To a person you whisper with, the window sends one small, invisible add-on message at most every 5 minutes: "I use InimWhisper", with your level, class, race and zone. If they use it too, their addon answers the same way and both windows show "uses InimWhisper". Your addon answers such a hello from others automatically, too, also at most every 5 minutes per person. The hello can't be turned off in this version. Between two InimWhisper users it can also send a reaction you chose, and "typing…" at most once every 5 seconds while you type; these two can be turned off. Nothing else is ever sent this way |
 
 ### Your data
 
 - No account, no ads, no analytics, no telemetry. The app connects only to the
   translation engines you turn on.
-- **API keys** are stored in `config.json` encrypted with Windows DPAPI. Only
+- **API keys** on a Mac are kept in the macOS Keychain. On Windows they are
+  stored in `config.json` encrypted with Windows DPAPI. Only
   your Windows account on this PC can decrypt them; a copied `config.json` is
   useless anywhere else. Keys saved by older versions are encrypted on the
   next start.
@@ -793,7 +794,7 @@ translation.
 | Rate limiting | At most 40 engine requests a minute in total; an engine that hits its limit rests for 10 minutes. More than 10 strip lines a second are rejected (the addon sends at most about 7) |
 | Pasted translations | The InimWhisper window sends a pasted translation only if its tag matches the request you just made in that same conversation, and only to that person. Anything else stays in the box |
 | Screen spoofing | The app captures only the WoW window and accepts the strip only inside it, so a look-alike strip in another window (a web page, a video) can't inject fake chat |
-| Secrets management | Keys are encrypted with DPAPI. Requests that carry a key never follow redirects, so a key can't be passed on to another server. Keys travel in headers, never in URLs, error messages or the log. Server answers are capped at 2 MB |
+| Secrets management | Keys are encrypted with DPAPI on Windows and kept in the Keychain on a Mac. Requests that carry a key never follow redirects, so a key can't be passed on to another server. Keys travel in headers, never in URLs, error messages or the log. Server answers are capped at 2 MB |
 | Environment variables | `INIMWHISPER_<ENGINE>_<FIELD>` is supported for every engine field |
 | Dependencies | Pinned versions, checked with `pip-audit`: no known vulnerabilities |
 | Addon | Sends chat only when you press Ctrl+V or Enter, to the open conversation; addon messages only as described above. User rules use plain-text matching (`string.find(..., 1, true)`), never Lua patterns. Secret values are skipped |
@@ -810,7 +811,7 @@ has eight rules. This is how InimWhisper meets each of them:
 |---|---|---|
 | 1 | Add-ons must be free of charge | ✔ Completely free under the GPLv3. No paid version, no paid service, no account |
 | 2 | Add-on code must be completely visible | ✔ The addon is plain Lua and the app is plain Python, both open source in this repository. Nothing is obfuscated |
-| 3 | Add-ons must not negatively impact realms or other players | ✔ One message per key press, only to the open conversation, never on its own. Tiny add-on messages only to whisper partners: a hello at most every 5 minutes, and between InimWhisper users a reaction you chose or "typing…" at most every 5 seconds (can be turned off). The strip is updated at most about 7 times a second, and only while there is something to send |
+| 3 | Add-ons must not negatively impact realms or other players | ✔ Chat is sent only when you press a key or a button, only to the open conversation, never on its own. A text over the game's 255-byte limit is split into several messages. Tiny add-on messages only to whisper partners: a hello at most every 5 minutes (can't be turned off in this version), and between InimWhisper users a reaction you chose or "typing…" at most every 5 seconds (these two can be turned off). The strip is updated at most about 7 times a second, and only while there is something to send |
 | 4 | Add-ons may not advertise | ✔ No ads or links anywhere in the game |
 | 5 | Add-ons may not solicit donations | ✔ No donation requests in the game |
 | 6 | No offensive content | ✔ None |
@@ -827,7 +828,9 @@ Extra steps that keep the risk low:
 - The translation box is an ordinary window of the app, shown only while WoW
   is in front. It never takes the keyboard or the focus; it only takes the
   mouse wheel, to scroll.
-- The app doesn't attach to the game process. It captures only the WoW window
+- The app doesn't inject anything into the game or read its memory. At most, if
+  you set your WoW folder, it asks Windows for the path of the program a window
+  belongs to. It captures only the WoW window
   and reads only the strip that its own addon draws on purpose.
 - The strip is on screen only while there is chat to send.
 - Switching to the WoW window after copying is off by default. When you turn it

@@ -649,23 +649,29 @@ Mac'te farklı olanlar:
 
 - oyun dosyalarını okumaz veya değiştirmez (program yalnızca WoW penceresinin
   ekran piksellerini görür);
-- oyun belleğine erişmez, oyun sürecine bağlanmaz;
+- oyun belleğine erişmez, oyuna kod eklemez. Windows'ta WoW penceresini
+  başlığından bulur; ayarlardan WoW klasörünü seçersen pencerenin ait olduğu
+  programın yolunu da Windows'a sorar (Görev Yöneticisi'nin gösterdiği yol).
+  Bu istek belleğe erişim vermez;
 - oyuna tuş, tıklama ya da başka bir girdi göndermez (yanıtlar panoya gider,
   sen yapıştırırsın);
 - oynanışı otomatikleştirmez (addon yalnızca sohbet olaylarını dinler,
   şeridi çizer ve penceresini gösterir);
 - kendiliğinden mesaj göndermez: mesaj yalnızca sen Ctrl+V'ye (ya da
-  "Çevirme" ile Enter'a) bastığında, açık konuşmaya gider.
+  "Çevirme" ile Enter'a ya da gönder düğmesine) bastığında, açık konuşmaya
+  gider. Oyunun 255 baytlık sınırını aşan metin birkaç mesaja bölünür.
 
 **Addon mesajları:** fısıldaştığın kişiye en fazla 5 dakikada bir görünmez,
 küçük bir "InimWhisper kullanıyorum" mesajı (seviye, sınıf, ırk, bölge)
-gider. İki InimWhisper kullanıcısı arasında seçtiğin tepki ve yazarken en
-fazla 5 saniyede bir "yazıyor…" da gidebilir; ayarlardan kapatılabilir.
+gider. Addon, başkalarından gelen aynı selamı da kendiliğinden, kişi başına en
+fazla 5 dakikada bir yanıtlar. Bu selam bu sürümde kapatılamaz. İki InimWhisper
+kullanıcısı arasında seçtiğin tepki ve yazarken en fazla 5 saniyede bir
+"yazıyor…" da gidebilir; bu ikisi ayarlardan kapatılabilir.
 Bunun dışında hiçbir şey gönderilmez.
 
 **Verilerin:** hesap, reklam, analiz ya da telemetri yok. Program yalnızca
-açtığın çeviri motorlarına bağlanır. API anahtarları Windows DPAPI ile
-şifrelenir. Fısıltı geçmişi istediğin süre saklanır ve silinebilir; grup ve
+açtığın çeviri motorlarına bağlanır. API anahtarları Windows'ta
+DPAPI ile şifrelenir, Mac'te macOS Anahtar Zinciri'nde tutulur. Fısıltı geçmişi istediğin süre saklanır ve silinebilir; grup ve
 kanal sohbeti kaydedilmez (yalnızca senin sabitlediğin ya da etiketlediğin
 mesajlar `marks.json`'a yazılır). İstatistikler (`stats.json`) yalnızca
 sayıdır: mesaj metni, isim ya da anahtar içermez. Diğer oyuncuların metni her zaman düz metin olarak
