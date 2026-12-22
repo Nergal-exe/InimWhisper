@@ -13,7 +13,7 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.4.2"
+local VERSION = "1.4.3"
 -- size of one block on screen, in real pixels. A Mac may draw the game
 -- smaller and scale it up, which blurs small blocks: bigger ones there.
 local BLOCK_PIXELS = (IsMacClient and IsMacClient()) and 6 or 3
@@ -150,7 +150,10 @@ local function L(key, ...)
   return s
 end
 
+-- The game's chat font has no ş, ğ, İ and shows a box for them.
+local PLAIN = { ["ş"] = "s", ["Ş"] = "S", ["ğ"] = "g", ["Ğ"] = "G", ["İ"] = "I" }
 local function Print(msg)
+  msg = tostring(msg):gsub("[\196\197][\128-\191]", PLAIN)
   DEFAULT_CHAT_FRAME:AddMessage("|cff8fd3ffInimWhisper:|r " .. msg)
 end
 

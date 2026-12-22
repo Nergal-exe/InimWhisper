@@ -1532,12 +1532,35 @@ local function IconButton(parent, texture, size, tip)
   return b
 end
 
+-- Is the mouse over this frame? WoW: Forever has no MouseIsOver any more,
+-- only the frame's own IsMouseOver.
+local function MouseOver(f)
+  if not f then return false end
+  if f.IsMouseOver then return f:IsMouseOver() and true or false end
+  if MouseIsOver then return MouseIsOver(f) and true or false end
+  return false
+end
+
+local MENU_WIDTH = 230
+
+-- Where a menu starts, counted from the middle of what was clicked, so that it
+-- stays inside my window: the app's translation box lies next to the window,
+-- on top of the game, and would cover it.
+local function MenuShift(anchor)
+  local x = anchor.GetCenter and anchor:GetCenter()
+  local right, left = frame and frame:GetRight(), frame and frame:GetLeft()
+  if type(x) ~= "number" or type(right) ~= "number" or type(left) ~= "number" then return 0 end
+  return math.max(left + 6, math.min(x, right - MENU_WIDTH - 6)) - x
+end
+W.MenuShift = MenuShift
+
 -- A small right-click menu: items = { { text, func }, ... }
 local function Menu(anchor, items, up)
   local m = ui.popup
   if not m then
     m = CreateFrame("Frame", nil, UIParent)
     m:SetFrameStrata("DIALOG")
+    m:SetClampedToScreen(true)
     m:EnableMouse(true)
     Round(m, "BACKGROUND", 8):SetColorTexture(1, 1, 1, 0.12)
     local inner = CreateFrame("Frame", nil, m)
@@ -1563,13 +1586,13 @@ local function Menu(anchor, items, up)
     b:Show()
   end
   for i = #items + 1, #m.buttons do m.buttons[i]:Hide() end
-  m:SetSize(230, #items * 20 + 8)
+  m:SetSize(MENU_WIDTH, #items * 20 + 8)
   m.anchor = anchor
   m:ClearAllPoints()
   if up then
     m:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 6)
   else
-    m:SetPoint("TOPLEFT", anchor, "CENTER", 0, 0)
+    m:SetPoint("TOPLEFT", anchor, "CENTER", MenuShift(anchor), 0)
   end
   m:Show()
 end
@@ -4492,8 +4515,8 @@ end
 -- A click anywhere else closes my small menus.
 function W.CloseMenus()
   for _, m in ipairs({ ui.popup, ui.menu }) do
-    if m and m:IsShown() and not (MouseIsOver and (MouseIsOver(m) or (m.anchor and m.anchor.IsShown
-        and m.anchor:IsShown() and MouseIsOver(m.anchor)))) then
+    if m and m:IsShown() and not (MouseOver(m) or (m.anchor and m.anchor.IsShown
+        and m.anchor:IsShown() and MouseOver(m.anchor))) then
       m:Hide()
     end
   end
