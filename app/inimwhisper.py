@@ -32,7 +32,7 @@ import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -210,12 +210,13 @@ class Core:
 
     def on_payload(self, obj):
         if isinstance(obj, bridge.Hello):
-            changed = obj.locale != self.runtime.get("locale")
-            self.runtime.update(locale=obj.locale, player=obj.player, realm=obj.realm)
+            changed = (obj.locale != self.runtime.get("locale")
+                       or obj.version != self.runtime.get("addon_version"))
+            self.runtime.update(addon_version=obj.version, locale=obj.locale, player=obj.player, realm=obj.realm)
             self.resolve_language(obj.locale)
             if changed:
                 self.emit("hello", player=obj.player, realm=obj.realm, locale=obj.locale,
-                          my_language=self.runtime["my_language"])
+                          my_language=self.runtime["my_language"], addon_version=obj.version)
             return
         if isinstance(obj, bridge.ChatLine):
             self.on_line(obj)
@@ -759,6 +760,7 @@ class Api:
         c = self._core
         return {
             "version": VERSION,
+            "addon_version": c.runtime.get("addon_version", ""),
             "config": c.config,
             "my_language": c.runtime["my_language"],
             "ui_language": c.ui_language(),

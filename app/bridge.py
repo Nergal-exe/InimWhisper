@@ -117,6 +117,13 @@ def _masks(img):
     return magenta, green
 
 
+def _gap(size):
+    """How many mixed pixels may lie between two blocks: when the game's
+    picture is scaled up (a 3840-pixel game on a 6016-pixel Mac screen) the
+    edge between magenta and green comes out greyish, neither of the two."""
+    return max(1, min(4, int(round(size * 0.35))))
+
+
 def _measure(magenta, green, x, y, size):
     """Use the green+magenta end marker (bottom-right) to get the exact block
     width and height (blocks can be e.g. 3.4 pixels wide)."""
@@ -129,7 +136,7 @@ def _measure(magenta, green, x, y, size):
     starts, lengths = _runs(magenta[yc, lo:hi])
     for start, length in zip(starts, lengths):
         start += lo
-        if start > 0 and green[yc, start - 1] and size * 0.5 - 1 <= length <= size * 1.5 + 1:
+        if start > 0 and green[yc, max(0, start - 1 - _gap(size)):start].any() and size * 0.5 - 1 <= length <= size * 1.5 + 1:
             end_x = start + length
             break
     else:
@@ -159,6 +166,9 @@ def find_grid(img, notes=None):
             ok = True
             for want_green in (True, False, True):
                 row = green[y] if want_green else magenta[y]
+                for _ in range(_gap(w)):
+                    if pos < width and not row[pos]:
+                        pos += 1
                 if pos >= width or not row[pos]:
                     ok = False
                     break
