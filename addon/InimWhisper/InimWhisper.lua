@@ -13,7 +13,7 @@ local E = InimWhisperEncoder
 local F = InimWhisperFilter
 local G = InimWhisperGloss
 
-local VERSION = "1.4.3"
+local VERSION = "1.4.4"
 -- size of one block on screen, in real pixels. A Mac may draw the game
 -- smaller and scale it up, which blurs small blocks: bigger ones there.
 local BLOCK_PIXELS = (IsMacClient and IsMacClient()) and 6 or 3
