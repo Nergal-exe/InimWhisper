@@ -687,8 +687,9 @@ code, but it hasn't been tried on many Macs yet. Please report what you see.
    System Audio Recording**, turn on InimWhisper, then quit and reopen the app.
    This permission lets the app see the **WoW window only** (it captures that
    window by itself, like OBS's window capture), to read the addon's strip.
-5. Run WoW in **Windowed** mode (Settings → System → Display Mode). The
-   translation box can't appear over a full-screen app on its own Space.
+5. Any display mode will do: the translation box also opens over WoW when it is
+   full screen on its own Space, without taking you out of the game. If you
+   don't see it, try **Windowed** mode (Settings → System → Display Mode).
 6. Replies: press **Cmd+V** in the game where Windows users press Ctrl+V. The
    addon and the app say Cmd+V on a Mac.
 7. If the app keeps saying **Looking for WoW** or **No WoW window found**, open

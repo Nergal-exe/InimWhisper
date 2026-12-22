@@ -616,9 +616,9 @@ derliyor, ama henüz pek çok Mac'te denenmedi. Gördüklerini bildir.
    InimWhisper'ı aç, sonra programı kapatıp yeniden başlat. Bu izinle program
    **yalnızca WoW penceresini** görür (OBS'nin pencere yakalaması gibi o
    pencereyi tek başına yakalar) ve addon'un şeridini okur.
-5. WoW'u **Pencere** modunda çalıştır (Ayarlar → Sistem → Görüntü Modu).
-   Çeviri kutusu, kendi masaüstünde tam ekran çalışan bir uygulamanın üstünde
-   görünemez.
+5. Görüntü modu serbest: çeviri kutusu, WoW kendi masaüstünde tam ekran
+   çalışırken de oyunun üstünde açılır ve seni oyundan çıkarmaz. Kutu
+   görünmezse **Pencere** modunu dene (Ayarlar → Sistem → Görüntü Modu).
 6. Yanıtlarda Windows'taki Ctrl+V yerine oyunda **Cmd+V**'ye bas. Addon ve
    program Mac'te Cmd+V yazar.
 7. Program sürekli **WoW aranıyor** ya da **WoW penceresi bulunamadı** diyorsa
