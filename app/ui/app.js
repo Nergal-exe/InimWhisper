@@ -74,6 +74,9 @@ async function boot() {
 
 function applyState(st) {
   S.cfg = st.config;
+  S.version = st.version || "";
+  S.addonVersion = st.addon_version || S.addonVersion || "";
+  $("version").textContent = S.version;
   S.uiLang = st.ui_language;
   S.my = st.my_language;
   S.player = st.player || S.player;
@@ -122,7 +125,7 @@ async function refreshTranslator() {
 
 function handleEvent(ev) {
   if (ev.t === "status") { S.status = ev.status; renderStatus(); }
-  else if (ev.t === "hello") { S.player = ev.player; S.my = ev.my_language; renderStatus(); renderLangbar(); }
+  else if (ev.t === "hello") { S.player = ev.player; S.my = ev.my_language; S.addonVersion = ev.addon_version || ""; renderStatus(); renderLangbar(); }
   else if (ev.t === "engine") { if (ev.config) S.cfg = ev.config; refreshTranslator(); }
   else if (ev.t === "notify") { playSound(S.cfg.sound); }
   else if (ev.t === "marks") { renderSaved(); }
@@ -264,6 +267,10 @@ function renderStatus() {
   box.classList.toggle("warn", warn);
   box.title = warn ? T(S.status + "Help") : "";
   if (S.translated) text += " · " + T("translatedCount", S.translated);
+  if (connected && !S.demo && S.version && S.addonVersion && S.addonVersion !== S.version) {
+    text = T("versionMismatch", S.addonVersion, S.version);
+    box.title = T("versionMismatchHelp");
+  }
   $("status-text").textContent = text;
   const resting = Object.keys(S.resting || {});
   const firstReady = S.chain.find((id) => !resting.includes(id));
