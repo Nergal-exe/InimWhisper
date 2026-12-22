@@ -1,11 +1,11 @@
 """The translation box on a Mac.
 
 macOS lets only the main thread draw windows, and the main thread belongs to
-the app's own window (pywebview). So on a Mac the box is a second, small
-pywebview window instead of the Tk one in overlay.py. It behaves the same:
-always on top, next to the addon's window, shown only while WoW is in front,
-never takes the keyboard (focus=False), the wheel scrolls it, and it never
-touches the game.
+the app's own window (pywebview). So on a Mac the box is a small panel with a
+web page in it (macutil.BoxPanel) instead of the Tk window in overlay.py. It
+behaves the same: always on top, next to the addon's window, shown only while
+WoW is in front, never takes the keyboard or makes this app the active one,
+the wheel scrolls it, and it never touches the game.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ html,body{margin:0;height:100%%;background:%(bg)s;color:%(text)s;overflow:hidden
 </style></head><body><div id="box"><div id="head"><span id="title">InimWhisper</span><span id="lang"></span></div>
 <div id="log"></div><div id="banner"><div id="btitle"></div><div id="btext"></div><div id="bback"></div></div></div>
 <script>
+document.addEventListener('contextmenu',function(e){e.preventDefault()});
 function render(d){
   document.body.style.fontSize=(13*d.size/100)+'px';
   var t=document.getElementById('title');t.textContent=d.title;t.style.color=d.color||'%(text)s';
@@ -55,11 +56,10 @@ function render(d){
 
 
 class WebOverlay(threading.Thread):
-    """Same methods as overlay.Overlay; create_window() must be called before
-    webview.start()."""
+    """Same methods as overlay.Overlay. make_panel is for the tests."""
 
     def __init__(self, ui_language="tr", area=winutil.wow_screen_area, in_front=winutil.wow_in_front,
-                 sound=True):
+                 sound=True, make_panel=None):
         super().__init__(daemon=True, name="overlay")
         words = dict(WORDS.get(ui_language, WORDS["en"]))
         for k, v in words.items():   # on a Mac you paste with Cmd+V
@@ -75,23 +75,13 @@ class WebOverlay(threading.Thread):
         self.state = ("hint", "", "")
         self.state_until = 0.0
         self.text_size = 100
-        self.window = None
-        self.loaded = threading.Event()
+        self.make_panel = make_panel
+        self.panel = None
         self.ready = threading.Event()
         self.stopped = threading.Event()
         self.dirty = True
         self.visible = False
         self.rect = None
-
-    def create_window(self, webview):
-        self.window = webview.create_window(
-            # no x/y: on a Mac a window placed off every screen has no screen,
-            # and pywebview's "moved" handler fails on that at start-up. It
-            # starts hidden anyway and is moved next to WoW before it shows.
-            "InimWhisper ·", html=PAGE, width=WIDTH, height=300,
-            frameless=True, on_top=True, focus=False, hidden=True, resizable=False,
-            background_color=BG, easy_drag=False)
-        self.window.events.loaded += lambda: self.loaded.set()
 
     # ---- called from other threads -------------------------------------
 
@@ -125,11 +115,9 @@ class WebOverlay(threading.Thread):
 
     def stop(self):
         self.stopped.set()
-        # with the app's window closing, this one must go too, or the app
-        # keeps running with only a hidden window left
-        if self.window is not None:
+        if self.panel is not None:
             try:
-                self.window.destroy()
+                self.panel.close()
             except Exception:
                 pass
 
@@ -142,9 +130,10 @@ class WebOverlay(threading.Thread):
             print("overlay stopped:", repr(exc), file=sys.stderr)
 
     def _run(self):
-        if not self.window:
-            return
-        self.loaded.wait(30)
+        make = self.make_panel
+        if make is None:
+            from macutil import BoxPanel as make
+        self.panel = make(PAGE, WIDTH, 300)
         self.ready.set()
         while not self.stopped.is_set():
             with self.lock:
@@ -160,12 +149,13 @@ class WebOverlay(threading.Thread):
                 data = self._data() if self.dirty else None
                 self.dirty = False
             if data is not None:
-                try:
-                    self.window.evaluate_js("render(%s)" % json.dumps(data))
-                except Exception:
-                    pass
+                self.panel.run_js("typeof render=='function'?(render(%s),1):0" % json.dumps(data), self._drawn)
             self._position()
             self.stopped.wait(0.15)
+
+    def _drawn(self, result):
+        if not result:   # the page wasn't loaded yet: draw it on the next round
+            self.dirty = True
 
     def _position(self):
         rect = None
@@ -176,22 +166,17 @@ class WebOverlay(threading.Thread):
                     rect = place_box(self.area_fn(), place, WIDTH)
             except Exception:
                 rect = None
-        try:
-            if rect is None:
-                if self.visible:
-                    self.window.hide()
-                    self.visible = False
-                return
-            if rect != self.rect:
-                x, y, w, h = rect
-                self.window.resize(w, h)
-                self.window.move(x, y)
-                self.rect = rect
-            if not self.visible:
-                self.window.show()
-                self.visible = True
-        except Exception:
-            pass
+        if rect is None:
+            if self.visible:
+                self.panel.hide()
+                self.visible = False
+            return
+        if rect != self.rect:
+            self.panel.place(*rect)
+            self.rect = rect
+        if not self.visible:
+            self.panel.show()
+            self.visible = True
 
     def _beep(self):
         if not self.sound:

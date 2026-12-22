@@ -145,11 +145,114 @@ def wow_screen_area():
     # a normal (not full-screen) window has a title bar above the game
     try:
         from AppKit import NSScreen
-        if h < NSScreen.mainScreen().frame().size.height - 1:
+        if h < _screen_height(NSScreen.screens(), x + w / 2, y + h / 2) - 1:
             y, h = y + TITLE_BAR, h - TITLE_BAR
     except Exception:
         pass
     return (int(x), int(y), int(x + w), int(y + h))
+
+
+def _screen_height(screens, x, y):
+    """Height of the screen that holds the point (x, y), counted from the top
+    left of the first screen. (Not NSScreen.mainScreen(): that is the screen
+    with the keyboard, which can be another one than WoW's.)"""
+    top = screens[0].frame().size.height
+    for s in screens:
+        f = s.frame()
+        up = top - f.origin.y - f.size.height
+        if f.origin.x <= x < f.origin.x + f.size.width and up <= y < up + f.size.height:
+            return f.size.height
+    return top
+
+
+class BoxPanel:
+    """The translation box's window: a panel that never makes this app the
+    active one, so the keyboard stays in the game whatever happens to it.
+
+    A pywebview window can't be used for it: its show() activates the app. With
+    WoW full screen in its own Space that threw you out of the game each time
+    the box appeared. A non-activating panel may also be shown over another
+    app's full-screen Space, and a click on it doesn't leave the game either.
+
+    Every method can be called from any thread; the work happens on the main one."""
+
+    def __init__(self, page, width, height):
+        self.page, self.size = page, (width, height)
+        self.panel = self.view = None
+        self._later(self._build)
+
+    @staticmethod
+    def _later(fn, *args):
+        from PyObjCTools import AppHelper
+
+        def safely():
+            try:
+                fn(*args)
+            except Exception as exc:   # the box is optional: never take the app down
+                print("translation box:", repr(exc))
+        AppHelper.callAfter(safely)
+
+    def _build(self):
+        import AppKit
+        import WebKit
+        rect = AppKit.NSMakeRect(0, 0, *self.size)
+        panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            rect, AppKit.NSWindowStyleMaskBorderless | AppKit.NSWindowStyleMaskNonactivatingPanel,
+            AppKit.NSBackingStoreBuffered, False)
+        panel.setReleasedWhenClosed_(False)
+        panel.setHidesOnDeactivate_(False)      # a panel's default is to hide while another app is in front
+        panel.setBecomesKeyOnlyIfNeeded_(True)
+        panel.setFloatingPanel_(True)
+        panel.setLevel_(AppKit.NSStatusWindowLevel)
+        panel.setCollectionBehavior_(
+            AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+            | AppKit.NSWindowCollectionBehaviorStationary
+            | AppKit.NSWindowCollectionBehaviorIgnoresCycle)
+        panel.setAnimationBehavior_(AppKit.NSWindowAnimationBehaviorNone)
+        view = WebKit.WKWebView.alloc().initWithFrame_configuration_(
+            rect, WebKit.WKWebViewConfiguration.alloc().init())
+        view.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
+        panel.setContentView_(view)
+        view.loadHTMLString_baseURL_(self.page, None)
+        self.panel, self.view = panel, view
+
+    def run_js(self, script, done):
+        """Run a script in the page; done(result) gets None when it failed."""
+        def run():
+            if self.view is None:
+                done(None)
+                return
+            self.view.evaluateJavaScript_completionHandler_(
+                script, lambda result, error: done(None if error is not None else result))
+        self._later(run)
+
+    def place(self, x, y, w, h):
+        """Move it: screen points from the top left of the first screen."""
+        def move():
+            import AppKit
+            top = AppKit.NSScreen.screens()[0].frame().size.height   # AppKit counts from the bottom
+            if self.panel is not None:
+                self.panel.setFrame_display_(AppKit.NSMakeRect(x, top - y - h, w, h), True)
+        self._later(move)
+
+    def show(self):
+        # orderFrontRegardless shows it without activating the app
+        self._later(lambda: self.panel is not None and self.panel.orderFrontRegardless())
+
+    def hide(self):
+        self._later(lambda: self.panel is not None and self.panel.orderOut_(None))
+
+    def close(self):
+        def shut():
+            panel, self.panel, self.view = self.panel, None, None
+            if panel is not None:
+                panel.orderOut_(None)
+                panel.close()
+        self._later(shut)
+
+    def visible(self):
+        return bool(self.panel is not None and self.panel.isVisible())
 
 
 class WindowCapture:

@@ -32,7 +32,7 @@ import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -1271,10 +1271,9 @@ def main():
         background_color="#0e1016", text_select=True,
     )
     api._attach(window)
-    if sys.platform == "darwin":   # Tk can't run beside the app's window there: a second web window
+    if sys.platform == "darwin":   # Tk can't run beside the app's window there: a panel with a web page
         import overlay_web
         core.overlay = overlay_web.WebOverlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
-        core.overlay.create_window(webview)
     else:
         core.overlay = overlay.Overlay(core.ui_language(), sound=bool(config.get("overlay_sound", True)))
     core.overlay.enabled = bool(config.get("overlay", True))
