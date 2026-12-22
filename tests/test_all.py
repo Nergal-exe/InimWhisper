@@ -1332,6 +1332,54 @@ class AddonWindowTests(unittest.TestCase):
         conv = self.g.InimWhisperCharDB.convs["w:Pedro"]
         self.assertEqual((conv.unread, conv.msgs[1].o), (0, True))
 
+    def test_menu_click_survives_the_mouse_down(self):
+        """WoW: Forever has no MouseIsOver: a click in my own menu used to close
+        the menu before it counted (unpinning from Saved did nothing)."""
+        self.assertIsNone(self.g.MouseIsOver)
+        self.W.Show()
+        self.whisper("CHAT_MSG_WHISPER", "hola", "Pedro-Realm")
+        conv = self.g.InimWhisperCharDB.convs["w:Pedro"]
+        self.W.Select("w:Pedro")
+        self.assertTrue(self.W.TogglePin(conv, conv.msgs[1]))
+        self.W.ToggleSaved()
+        self.lua.execute("""
+          for _, f in ipairs(Frames) do
+            if rawget(f, "chips") and rawget(f, "rows") then rawset(f, "IsShown", function() return true end) end
+          end
+          InimWhisperWindow.RefreshSaved()
+          function OpenSavedMenu(over)
+            local row, popup
+            for _, f in ipairs(Frames) do if rawget(f, "entry") and rawget(f, "onOnClick") then row = f end end
+            row.onOnClick(row, "RightButton")
+            for _, f in ipairs(Frames) do if rawget(f, "anchor") == row and rawget(f, "buttons") then popup = f end end
+            rawset(popup, "hidden", false)
+            rawset(popup, "Hide", function(self) self.hidden = true end)
+            rawset(popup, "IsShown", function(self) return not self.hidden end)
+            rawset(popup, "IsMouseOver", function() return over end)
+            return popup
+          end
+        """)
+        popup = self.g.OpenSavedMenu(False)
+        self.wframe.onOnEvent(self.wframe, "GLOBAL_MOUSE_DOWN", "LeftButton")
+        self.assertTrue(popup.hidden)          # a click elsewhere closes it
+        popup = self.g.OpenSavedMenu(True)
+        self.wframe.onOnEvent(self.wframe, "GLOBAL_MOUSE_DOWN", "LeftButton")
+        self.assertFalse(popup.hidden)         # a click in it doesn't
+        popup.buttons[3].onOnClick(popup.buttons[3])   # open, copy, unpin
+        self.assertEqual(len(list(self.g.InimWhisperCharDB.marks.keys())), 0)
+
+    def test_menu_stays_inside_the_window(self):
+        shift = self.lua.eval("""function(x)
+          return InimWhisperWindow.MenuShift({ GetCenter = function() return x, 0 end })
+        end""")
+        self.W.Show()
+        self.lua.execute("""for _, f in ipairs(Frames) do
+          rawset(f, "GetLeft", function() return 100 end)
+          rawset(f, "GetRight", function() return 840 end)
+        end""")
+        self.assertEqual(shift(300), 0)                  # room enough: opens where clicked
+        self.assertEqual(780 + shift(780) + 230 + 6, 840)   # near the edge: moved left
+
     def test_settings_window_pins_tags_and_saved(self):
         cdb = self.g.InimWhisperCharDB
         self.W.Show()
@@ -2029,6 +2077,22 @@ class MacFixTests(unittest.TestCase):
         self.assertTrue(api.choose_engine("google")["ok"])
         self.assertEqual(core.current_engine(), "google")
         self.assertIn("gemini-flash-latest", engines.ENGINES["gemini"].models)
+
+    def test_strip_scaled_by_a_fraction(self):
+        """A 3840-pixel game on a 6016-pixel Mac screen: the edges between
+        blocks come out as mixed colours (seen on a real Mac)."""
+        from PIL import Image
+        blocks = bridge.encode(7, "M\twhisper\tWhisper\t\tPedro\tMAGE\t\tbonjour à tous")
+        for px in (6, 8):
+            img = bridge.render(blocks, float(px), size=(900, 260), background=(120, 50, 30))
+            for scale in (1.25, 1.5, 6016 / 3840, 1.75, 2.0, 2.35):
+                for how in (Image.BILINEAR, Image.BICUBIC):
+                    big = np.asarray(Image.fromarray(img).resize(
+                        (round(img.shape[1] * scale), round(img.shape[0] * scale)), how))
+                    with self.subTest(px=px, scale=round(scale, 2), how=how):
+                        found = bridge.find_grid(big)
+                        self.assertIsNotNone(found)
+                        self.assertEqual(bridge.decode(big, *found)[0], 7)
 
     def test_mac_upscaled_strip(self):
         """A Mac that draws the game at a lower resolution and scales it up:
