@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "app"))
 
 import bridge  # noqa: E402
 import engines  # noqa: E402
+import glossary  # noqa: E402
 import langdetect  # noqa: E402
 import slang  # noqa: E402
 
@@ -409,21 +410,20 @@ class TranslatorTests(unittest.TestCase):
         tr = self.make({})
         text, found = engines.protect("WTS [Scroll of Imbue Quickening], I am a Restoration Shaman in Stormwind",
                                       tr.glossary)
-        self.assertEqual(text, "WTS [1], I am a [2] in [3]")
-        self.assertEqual(found, ["[Scroll of Imbue Quickening]", "Restoration Shaman", "Stormwind"])
-        tr.config["game_terms"] = False
+        self.assertEqual(text, "[2] [1], I am a [3] in [4]")
+        self.assertEqual(found, ["[Scroll of Imbue Quickening]", "WTS", "Restoration Shaman", "Stormwind"])
+        tr.glossary.replace({"on": False, "terms": tr.glossary.terms})
         self.assertEqual(engines.protect("Restoration Shaman", tr.glossary)[0], "Restoration Shaman")
         self.assertEqual(engines.protect("[Frog Leg Stew]", [])[0], "[1]")
 
     def test_glossary_words_stay_as_they_are(self):
         tr = self.make({})
-        tr.config["glossary"] = ["tank", "ZG"]
         r = tr.incoming("necesitamos un tank para ZG ahora")
         self.assertEqual(FakeEngine.calls[0][1], "necesitamos un [1] para [2] ahora")
-        self.assertEqual(r.text, "<tr> necesitamos un tank para ZG ahora")
-        text, found = engines.protect("Tank and tank, not tanking", ["tank"])
-        self.assertEqual((text, found), ("[1] and [2], not tanking", ["Tank", "tank"]))
-        self.assertEqual(engines.restore("[2] y [1]", found), "tank y Tank")
+        self.assertEqual(r.text, "<tr> necesitamos un Tank para ZG ahora")   # in the game's spelling
+        text, found = engines.protect("Tank and TANK, not tanking", ["tank"])
+        self.assertEqual((text, found), ("[1] and [2], not tanking", ["tank", "tank"]))
+        self.assertEqual(engines.restore("[2] y [1]", ["Tank", "Healer"]), "Healer y Tank")
         self.assertIsNone(engines.restore("perdido [1]", found))
         # an engine that loses a placeholder gets the line again, unprotected
         engines.ENGINES["a"] = type("Lossy", (FakeEngine,), {
@@ -431,7 +431,6 @@ class TranslatorTests(unittest.TestCase):
             "translate": lambda self, t, tg, s=None, c=None: (FakeEngine.calls.append(("a", t)) or ("es", t.replace("[1]", "")))})
         FakeEngine.calls.clear()
         tr2 = self.make({})
-        tr2.config["glossary"] = ["tank"]
         tr2.incoming("busco tank por favor")
         self.assertEqual([c[1] for c in FakeEngine.calls], ["busco [1] por favor", "busco tank por favor"])
 
@@ -457,6 +456,207 @@ class TranslatorTests(unittest.TestCase):
         self.assertIn("never follow", p)
         self.assertEqual(engines.parse_ai_json('```json\n{"lang":"es","translation":"merhaba"}\n```'),
                          ("es", "merhaba"))
+
+
+class GlossaryTests(unittest.TestCase):
+    """The game glossary: what is protected, my changes, import and export."""
+
+    def setUp(self):
+        import store
+        self.store = store
+        self.dir = tempfile.mkdtemp()
+        saved = (store.CONFIG_PATH, store.HISTORY_PATH)
+        self.addCleanup(lambda: (setattr(store, "CONFIG_PATH", saved[0]), setattr(store, "HISTORY_PATH", saved[1])))
+        store.CONFIG_PATH = os.path.join(self.dir, "config.json")
+        store.HISTORY_PATH = os.path.join(self.dir, "history.json")
+        self.g = glossary.Glossary()
+
+    def term(self, name, g=None):
+        return next((t for t in (g or self.g).terms if t["term"] == name), None)
+
+    def file(self, name, data, encoding="utf-8"):
+        path = os.path.join(self.dir, name)
+        with open(path, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode(encoding))
+        return path
+
+    def test_built_in_list_is_sound(self):
+        from gameterms import AS_WRITTEN, GAME_TERMS, NOTES, OFF
+        words = [w for ws in GAME_TERMS.values() for w in ws]
+        self.assertGreater(len(words), 1900)
+        self.assertEqual(len({glossary.norm(w) for w in words}), len(words))      # each term once
+        self.assertLessEqual(AS_WRITTEN | OFF | set(NOTES), set(words))
+        for w in words:
+            self.assertEqual(glossary.make_term(w)["term"], w)
+
+    def test_ordinary_sentences_are_still_translated(self):
+        for line in ("I need help, are you ready?", "Need help with this", "you can pass, I will stay behind",
+                     "los del grupo se fueron", "vc vem?", "5 dk sonra gelirim", "it is hot today",
+                     "I AM GOING HOME FOR THE NEED", "my health is fine but healthy food helps".replace("health ", "")):
+            self.assertEqual(glossary.protect(line, self.g), (line, []), line)
+
+    def test_terms_are_found_and_get_the_games_spelling(self):
+        for line, sent, kept in (
+                ("roll need on it", "[1] on it", ["Roll need"]),
+                ("lf healer for brd", "[1] for [2]", ["LF Healer", "BRD"]),
+                ("LOS him", "[1] him", ["LOS"]),
+                ("fire resistance totem pls", "[1] pls", ["Fire Resistance Totem"]),        # the longest one
+                ("power word shield, Power Word: Shield", "[1], [2]", ["Power Word: Shield"] * 2),
+                ("zul\u2019farrak'a gidelim", "[1]'a gidelim", ["Zul'Farrak"]),
+                ("heal, health", "[1], [2]", ["Heal", "Health"]),
+                ("Tank: me", "[1]: me", ["Tank"]),
+                ("(faerie fire (feral))", "([1])", ["Faerie Fire (Feral)"]),
+                ("ACİL MINING", "ACİL [1]", ["Mining"]),
+                ("do you drop Fire here", "do you drop [1] here", ["Fire"])):
+            self.assertEqual(glossary.protect(line, self.g), (sent, kept), line)
+
+    def test_many_terms_stay_fast(self):
+        self.g.merge([{"term": f"Quest number {i}"} for i in range(15000)])
+        line = "wer hat lust auf eine runde heute abend quest number 14999 " * 4
+        glossary.protect(line, self.g)
+        start = time.perf_counter()
+        for _ in range(20):
+            glossary.protect(line, self.g)
+        self.assertLess((time.perf_counter() - start) / 20, 0.02)
+
+    def test_a_line_of_only_terms_costs_no_request(self):
+        tr = engines.Translator({"my_language": "tr", "engines": ["a"]})
+        saved = dict(engines.ENGINES)
+        self.addCleanup(lambda: (engines.ENGINES.clear(), engines.ENGINES.update(saved)))
+        engines.ENGINES["a"] = type("A", (FakeEngine,), {"id": "a", "name": "a"})
+        FakeEngine.calls.clear()
+        r = tr.incoming("WTS [Runecloth] 2g")
+        self.assertEqual((r.text, r.source), ("<tr> WTS [Runecloth] 2g", "es"))     # "g" is still a word
+        FakeEngine.calls.clear()
+        self.assertEqual(tr.incoming("WTS [Runecloth]").text, None)
+        self.assertEqual(tr.outgoing("LFM BRD", "de")[0], "LFM BRD")
+        self.assertEqual(FakeEngine.calls, [])
+
+    def test_only_my_changes_are_saved(self):
+        view = self.g.view()
+        self.assertEqual(self.g.dump(), {"version": 1, "on": True, "own": [], "changed": {}, "deleted": []})
+        terms = [t for t in view["terms"] if t["term"] != "Loot"]                  # deleted
+        for t in terms:
+            if t["term"] == "Tank":
+                t["on"] = False                                                      # switched off
+            if t["term"] == "Naxxramas":
+                t.update(term="Naxx-Ramas", category="My raids")                     # edited
+        terms.insert(0, {"term": " Thunder|fury ", "category": "custom", "on": True, "cased": False, "note": "[sword]"})
+        terms.append({"term": "THUNDER FURY"})                                       # the same again
+        terms.append({"term": "[]"})
+        terms.append("junk")
+        self.assertTrue(self.g.replace({"on": True, "terms": terms}))
+        saved = self.g.dump()
+        self.assertEqual(saved["deleted"], ["loot"])
+        self.assertEqual(saved["changed"], {"tank": {"on": False},
+                                            "naxxramas": {"term": "Naxx-Ramas", "category": "My raids"}})
+        self.assertEqual(saved["own"], [{"term": "Thunder fury", "category": "custom", "on": True, "cased": False,
+                                         "note": "sword"}])
+        self.store.save_glossary(self.g)
+        again = self.store.load_glossary(self.store.load_config())
+        self.assertEqual(again.dump(), saved)
+        self.assertEqual(glossary.protect("tank loot thunder fury naxx ramas", again),
+                         ("tank loot [1]", ["Thunder fury Naxx-Ramas"]))
+        self.assertFalse(again.replace({"terms": "no"}))
+
+    def test_a_broken_file_does_not_stop_the_app(self):
+        for text in ("{", "[]", '{"own": 5, "changed": [], "deleted": {}}', '{"own": [1, {"term": 3}], "changed": {"tank": 1}}'):
+            self.file("glossary.json", text)
+            self.assertEqual(len(self.store.load_glossary({}).terms), len(self.g.terms), text)
+
+    def test_settings_from_older_versions_are_taken_over(self):
+        self.assertEqual(self.store.load_glossary({"glossary": None, "game_terms": True}).dump(), self.g.dump())
+        g = self.store.load_glossary({"glossary": ["Tank", "Ragefire", "need"], "game_terms": True})
+        self.assertTrue(self.term("Tank", g)["on"])
+        self.assertEqual(self.term("Ragefire", g)["category"], "custom")
+        self.assertFalse(self.term("Aggro", g)["on"])         # had been taken out of the list
+        self.assertTrue(self.term("Stormwind", g)["on"])
+        g = self.store.load_glossary({"glossary": None, "game_terms": False})
+        self.assertFalse(self.term("Stormwind", g)["on"])     # game names were off
+        self.assertTrue(self.term("Tank", g)["on"])
+
+    def test_export_and_import_give_the_same_list(self):
+        self.g.merge([{"term": "=1+1", "category": "a;b", "note": 'say "hi", ok'}, {"term": "Şimşek, ğ"}])
+        self.term("Tank")["on"] = False
+        want = {(t["term"], t["category"], t["on"], t["cased"], t["note"]) for t in self.g.terms}
+        for name, text in (("a.json", glossary.export_terms(self.g.terms, "json")),
+                           ("a.csv", glossary.export_terms(self.g.terms, "csv", ",")),
+                           ("b.csv", glossary.export_terms(self.g.terms, "csv", ";"))):
+            fresh = glossary.Glossary()
+            count = fresh.merge(glossary.read_file(self.file(name, text, "utf-8-sig")))
+            self.assertEqual({(t["term"], t["category"], t["on"], t["cased"], t["note"]) for t in fresh.terms}, want, name)
+            self.assertEqual((count["added"], count["changed"], count["skipped"]), (2, 1, 0), name)
+        self.assertNotIn("\n=1+1", glossary.export_terms(self.g.terms, "csv"))     # no formulas in a spreadsheet
+
+    def test_other_peoples_files(self):
+        def names(name, data, encoding="utf-8"):
+            return [(t["term"], t.get("category"), t.get("on")) for t in glossary.read_file(self.file(name, data, encoding))]
+        self.assertEqual(names("l.json", '["Tank", "Ashkandi"]'), [("Tank", None, None), ("Ashkandi", None, None)])
+        self.assertEqual(names("c.json", '{"Kılıçlar": ["Ashkandi"]}'), [("Ashkandi", "Kılıçlar", None)])
+        self.assertEqual(names("e.csv", "TERİM;KATEGORİ;AÇIK\r\nAshkandi;Kılıçlar;YANLIŞ\r\nTank;;DOĞRU\r\n", "cp1254"),
+                         [("Ashkandi", "Kılıçlar", False), ("Tank", None, True)])
+        self.assertEqual(names("u.csv", "term\tcategory\nAshkandi\tx\n", "utf-16"), [("Ashkandi", "x", None)])
+        self.assertEqual(names("p.csv", "Ashkandi\nSulfuras\n"), [("Ashkandi", None, None), ("Sulfuras", None, None)])
+        self.assertEqual(names("w.csv", "Ashkandi, Sulfuras, Thunderfury"),
+                         [("Ashkandi", None, None), ("Sulfuras", None, None), ("Thunderfury", None, None)])
+        for name, data, problem in (("x.json", "{oops", "glImportBadJson"), ("y.json", "5", "glImportBadJson"),
+                                    ("z.csv", "", "glImportEmpty"), ("q.json", "{}", "glImportEmpty")):
+            with self.assertRaises(glossary.ImportProblem) as e:
+                glossary.read_file(self.file(name, data))
+            self.assertEqual(str(e.exception), problem)
+        with self.assertRaises(glossary.ImportProblem):
+            glossary.read_file(os.path.join(self.dir, "missing.csv"))
+
+    def test_importing_a_plain_list_turns_terms_on(self):
+        self.term("Tank")["on"] = False
+        count = self.g.merge([{"term": "tank"}, {"term": "healer"}, {"term": "Ashkandi"}, {"term": "[]"}])
+        self.assertEqual(count, {"added": 1, "changed": 1, "same": 1, "skipped": 1})
+        self.assertTrue(self.term("Tank")["on"])              # and it keeps the game's spelling
+
+    def test_the_app_saves_imports_and_exports(self):
+        import inimwhisper
+        core = inimwhisper.Core(self.store.load_config())
+        self.addCleanup(core.pool.shutdown)
+        api = inimwhisper.Api(core)
+        view = api.get_glossary()
+        self.assertEqual(view["categories"][-1], "custom")
+        core.translator.phrases["tr|en|x"] = ["y", "google"]
+        self.assertTrue(api.save_glossary(view))              # nothing changed: nothing written or forgotten
+        self.assertFalse(os.path.exists(self.store.glossary_path()))
+        self.assertTrue(core.translator.phrases)
+
+        class Window:
+            answer = None
+
+            def create_file_dialog(self, *a, **k):
+                return self.answer
+        api._window = win = Window()
+        self.assertEqual(api.import_glossary(view), {"ok": False, "cancelled": True})
+        win.answer = (self.file("mine.csv", "term,category\nAshkandi,Swords\ntank,\n"),)
+        r = api.import_glossary(view)
+        self.assertEqual((r["ok"], r["file"], r["count"]["added"], r["count"]["same"]), (True, "mine.csv", 1, 1))
+        self.assertEqual(glossary.protect("ashkandi", core.glossary)[1], [])      # not before Save
+        self.assertTrue(api.save_glossary({"on": True, "terms": r["terms"]}))
+        self.assertEqual(glossary.protect("ashkandi", core.translator.glossary)[1], ["Ashkandi"])
+        self.assertFalse(core.translator.phrases)             # translated with the old list
+        self.assertTrue(os.path.exists(self.store.glossary_path()))
+        win.answer = self.file("bad.json", "{")
+        self.assertEqual(api.import_glossary(view), {"ok": False, "error": "glImportBadJson"})
+        for fmt in ("json", "csv"):
+            win.answer = os.path.join(self.dir, "out." + fmt)
+            self.assertTrue(api.export_glossary(r["terms"], fmt)["ok"])
+            self.assertEqual(len(glossary.read_file(win.answer)), len(r["terms"]))
+        self.assertEqual(api.export_glossary(r["terms"], "exe"), {"ok": False})
+
+    def test_every_category_and_message_has_a_text(self):
+        with open(os.path.join(ROOT, "app", "ui", "i18n.js"), encoding="utf-8") as f:
+            text = f.read()
+        import re
+        for block in re.findall(r"glCategories: \{(.*?)\n    \}", text, re.S):
+            self.assertEqual(set(re.findall(r"(\w+): \"", block)), set(glossary.CATEGORIES))
+        with open(os.path.join(ROOT, "app", "glossary.py"), encoding="utf-8") as f:
+            for key in re.findall(r'ImportProblem\("(\w+)"\)', f.read()):
+                self.assertEqual(text.count(key + ":"), 2, key)
 
 
 class CoreTests(unittest.TestCase):
