@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import bridge
 import engines
+import glossary
 import langdetect
 import overlay
 import stats
@@ -32,7 +33,7 @@ import tone
 import winutil
 
 APP_TITLE = "InimWhisper"
-VERSION = "1.4.4"
+VERSION = "1.5.0"
 
 REPLY_PREFIX = {"party": "/p ", "raid": "/raid ", "instance": "/i ", "guild": "/g ",
                 "officer": "/o "}
@@ -75,7 +76,8 @@ class Core:
         self.config = config
         self.demo = demo
         self.runtime = {"my_language": "en", "player": "", "locale": "", "realm": ""}
-        self.translator = engines.Translator(ChainMap(self.runtime, config))
+        self.glossary = store.load_glossary(config)      # game words that stay as they are
+        self.translator = engines.Translator(ChainMap(self.runtime, config), self.glossary)
         if not demo:
             self.translator.load_phrases(os.path.join(os.path.dirname(store.HISTORY_PATH), "phrases.json"))
         self.history = store.History(config)
@@ -769,7 +771,6 @@ class Api:
             "languages": (langdetect.LANGUAGES_TR if c.ui_language() == "tr"
                           else langdetect.LANGUAGES),
             "engines": engines.describe_engines(),
-            "glossary_default": list(engines.DEFAULT_GLOSSARY),
             "local_engines": list(engines.LOCAL_ENGINES),
             "conversations": c.history.summary(),
             "translator": c.translator.status(),
@@ -904,13 +905,10 @@ class Api:
 
     def save_settings(self, new_config):
         core = self._core
-        allowed = set(store.DEFAULT_CONFIG) - {"contacts", "drafts", "window"}
+        allowed = set(store.DEFAULT_CONFIG) - {"contacts", "drafts", "window", "glossary", "game_terms"}
         if not isinstance(new_config, dict):
             return self.get_state()
         for key, value in new_config.items():
-            if key == "glossary" and value is None:
-                core.config["glossary"] = None   # back to the built-in list
-                continue
             if key in allowed:
                 cleaned = store.clean_value(key, value)
                 if cleaned is not None:
@@ -929,6 +927,58 @@ class Api:
             except Exception:
                 pass
         return self.get_state()
+
+    # the game glossary -------------------------------------------------------
+
+    def get_glossary(self):
+        return self._core.glossary.view()
+
+    def glossary_builtin(self):
+        """The list as it comes with the app, for "Restore the built-in list"."""
+        return glossary.builtin()
+
+    def save_glossary(self, data):
+        core = self._core
+        before = core.glossary.dump()
+        if not core.glossary.replace(data):
+            return False
+        if core.glossary.dump() != before:
+            store.save_glossary(core.glossary)
+            core.translator.forget_phrases()     # translated with the old list
+        return True
+
+    def import_glossary(self, data):
+        """Let the player pick a JSON or CSV file and add its terms to `data`,
+        the list on the settings page. Nothing is saved until they press Save."""
+        win = self._window
+        if win is None:
+            return {"ok": False}
+        try:
+            import webview
+            kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+            chosen = win.create_file_dialog(kind, allow_multiple=False, file_types=("JSON, CSV (*.json;*.csv)",))
+        except Exception as exc:
+            print("open dialog failed:", exc)
+            return {"ok": False, "error": "glImportUnreadable"}
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        try:
+            terms = glossary.read_file(path)
+        except glossary.ImportProblem as exc:
+            return {"ok": False, "error": str(exc)}
+        merged = glossary.Glossary()
+        if not merged.replace(data):
+            return {"ok": False}
+        count = merged.merge(terms)
+        return {"ok": True, "file": os.path.basename(path), "count": count, **merged.view()}
+
+    def export_glossary(self, terms, fmt="json"):
+        if fmt not in ("json", "csv") or not isinstance(terms, list):
+            return {"ok": False}
+        # Excel on a Turkish Windows opens a CSV file with ";" in columns
+        text = glossary.export_terms(terms, fmt, ";" if self._core.ui_language() == "tr" else ",")
+        return self._save_file(f"InimWhisper-glossary.{fmt}", fmt, text, "utf-8-sig" if fmt == "csv" else "utf-8")
 
     def set_contact(self, conv_id, field, value):
         if field not in ("pinned", "muted", "nickname", "note", "langs"):
@@ -973,7 +1023,11 @@ class Api:
             return {"ok": False}
         text = store.export_text(conv, core.history.messages(conv["id"]), fmt)
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in conv.get("title") or "chat")[:40]
-        name = f"InimWhisper-{safe}.{fmt}"
+        return self._save_file(f"InimWhisper-{safe}.{fmt}", fmt, text)
+
+    def _save_file(self, name, fmt, text, encoding="utf-8"):
+        """Write a file where the user wants it (or, if the save window can't
+        be shown, in Documents/InimWhisper)."""
         path = None
         win = self._window
         if win is not None:
@@ -991,7 +1045,7 @@ class Api:
             folder = os.path.join(os.path.expanduser("~"), "Documents", "InimWhisper")
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, name)
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding=encoding, newline="" if fmt == "csv" else None) as f:
             f.write(text)
         return {"ok": True, "path": path}
 

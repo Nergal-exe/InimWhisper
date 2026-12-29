@@ -21,6 +21,7 @@ import time
 
 import winutil
 from engines import DEFAULT_CHAIN
+from glossary import Glossary, norm
 
 SECRET_FIELDS = ("key",)
 
@@ -41,6 +42,7 @@ HISTORY_PATH = os.path.join(USER_DIR, "history.json")
 PHRASES_PATH = os.path.join(USER_DIR, "phrases.json")   # translations of short replies I reuse
 MARKS_PATH = os.path.join(USER_DIR, "marks.json")       # pinned and tagged messages
 STATS_PATH = os.path.join(USER_DIR, "stats.json")       # translation statistics
+GLOSSARY_FILE = "glossary.json"                         # my changes to the game glossary
 
 DEFAULT_CONFIG = {
     "my_language": "auto",
@@ -71,9 +73,9 @@ DEFAULT_CONFIG = {
     "translate": {"whisper": True, "party": True, "raid": True, "instance": True, "guild": True,
                   "officer": True, "say": True, "yell": True, "channel": True},
     "quick_replies": None,   # filled in on first start, in the interface language
-    "glossary": None,        # game words kept as they are; None = the built-in list
+    "glossary": None,        # up to 1.4.4: my extra words; now in glossary.json
     "offline_only": False,
-    "game_terms": True,      # keep class, race, spell, zone... names as they are
+    "game_terms": True,      # up to 1.4.4: keep game names; now in glossary.json
     "wow_folder": "",        # where WoW is installed, to recognise its window ("" = find it alone)
     # optional features (Settings > Features)
     "feature_pins": True,     # pin messages
@@ -131,6 +133,50 @@ def save_config(config: dict):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(disk, f, indent=2, ensure_ascii=False)
     os.replace(tmp, CONFIG_PATH)
+
+
+def glossary_path():
+    return os.path.join(os.path.dirname(CONFIG_PATH), GLOSSARY_FILE)
+
+
+# the extra words every player had up to 1.4.4
+OLD_EXTRA_WORDS = """tank healer dps pull aggro buff debuff AoE DoT HoT CC GG raid loot ZG MC BWL AQ Naxx Ony UBRS
+    LBRS BRD RFC WC SFK BFD SM ZF ST DM Strat Scholo Mara""".split()
+
+
+def load_glossary(config: dict) -> Glossary:
+    """The game glossary with my changes. Before the first change is saved,
+    the two settings it replaced (up to 1.4.4) are taken over."""
+    try:
+        with open(glossary_path(), encoding="utf-8") as f:
+            return Glossary(json.load(f))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as exc:
+        print("glossary.json could not be read:", exc)
+        return Glossary()
+    out = Glossary()
+    mine = config.get("glossary")
+    words = {norm(w): w for w in (OLD_EXTRA_WORDS if mine is None else mine)}
+    if not config.get("game_terms", True):       # game names were off: only my words
+        for t in out.terms:
+            t["on"] = t["key"] in words
+    if mine is not None:
+        for w in OLD_EXTRA_WORDS:                # words I had taken out of the list
+            if norm(w) not in words:
+                for t in out.terms:
+                    if t["key"] == norm(w):
+                        t["on"] = False
+        out.merge([{"term": w} for w in mine])
+    return out
+
+
+def save_glossary(glossary: Glossary):
+    path = glossary_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(glossary.dump(), f, indent=1, ensure_ascii=False)
+    os.replace(tmp, path)
 
 
 # ---------------------------------------------------------------------------

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import functools
 import re
 import threading
 import time
@@ -29,6 +28,7 @@ from dataclasses import dataclass
 
 import langdetect
 import slang
+from glossary import Glossary, only_terms, protect, restore
 
 MAX_CHARS = 400             # longer lines are cut before translating
 MAX_CALLS_PER_MINUTE = 40   # all engines together; protects free quotas from spam
@@ -525,13 +525,6 @@ ENGINES = {cls.id: cls for cls in (
 
 DEFAULT_CHAIN = ["google", "mymemory"]
 
-# Game words that should reach the other player unchanged.
-DEFAULT_GLOSSARY = [
-    "tank", "healer", "dps", "pull", "aggro", "buff", "debuff", "AoE", "DoT", "HoT", "CC", "GG",
-    "raid", "loot", "ZG", "MC", "BWL", "AQ", "Naxx", "Ony", "UBRS", "LBRS", "BRD", "RFC", "WC",
-    "SFK", "BFD", "SM", "ZF", "ST", "DM", "Strat", "Scholo", "Mara",
-]
-
 # Engines that run on this PC; "offline only" keeps to these.
 LOCAL_ENGINES = ("ollama", "lmstudio", "libretranslate", "custom")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
@@ -543,59 +536,6 @@ def is_local(engine) -> bool:
     url = str(engine.s.get("url", "")).strip()
     host = (urllib.parse.urlparse(url).hostname or "").lower()
     return host in _LOCAL_HOSTS
-
-
-_PLACEHOLDER = re.compile(r"\[\s*(\d{1,2})\s*\]")
-
-
-def protect(text: str, terms) -> tuple[str, list[str]]:
-    """Swap glossary words for [1], [2]... which engines leave alone.
-    Returns the new text and the words, in placeholder order."""
-    if _PLACEHOLDER.search(text):
-        return text, []
-    found: list[str] = []
-
-    def swap(m):
-        if len(found) >= 20:
-            return m.group(0)
-        found.append(m.group(0))
-        return f"[{len(found)}]"
-    # item, spell and quest names in [brackets] are links in the game
-    text = _BRACKETED.sub(swap, text)
-    pattern = _term_pattern(tuple(terms or ()))
-    if pattern is not None:
-        text = pattern.sub(swap, text)
-    return text, found
-
-
-_BRACKETED = re.compile(r"\[(?!\s*\d{1,2}\s*\])[^\[\]\n]{1,80}\]")
-
-
-@functools.lru_cache(maxsize=8)
-def _term_pattern(terms):
-    words = sorted({t.strip() for t in terms if isinstance(t, str) and t.strip()}, key=len, reverse=True)
-    if not words:
-        return None
-    one = "(?:" + "|".join(re.escape(w) for w in words) + ")"
-    # names next to each other ("Restoration Shaman") stay together
-    return re.compile(r"(?<![\w\[])(" + one + r"(?:[ \t]+" + one + r")*)(?![\w\]])",
-                      re.IGNORECASE | re.UNICODE)
-
-
-def restore(text: str, found: list[str]) -> str | None:
-    """Put the glossary words back; None if an engine lost one."""
-    if not found:
-        return text
-    seen = set()
-
-    def back(m):
-        i = int(m.group(1))
-        if 1 <= i <= len(found):
-            seen.add(i)
-            return found[i - 1]
-        return m.group(0)
-    out = _PLACEHOLDER.sub(back, text)
-    return out if len(seen) == len(found) else None
 
 
 def describe_engines():
@@ -624,8 +564,9 @@ class Translator:
     REST_AFTER_LIMIT = 10 * 60   # seconds an engine rests after a rate limit
     REST_AFTER_ERROR = 45
 
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, glossary: Glossary | None = None):
         self.config = config
+        self.glossary = glossary or Glossary()    # words that stay as they are
         self.cache: OrderedDict = OrderedDict()
         self.lock = threading.Lock()
         self.call_times: list[float] = []
@@ -656,15 +597,6 @@ class Translator:
         if self.config.get("offline_only"):
             engines = [e for e in engines if is_local(e)]
         return engines
-
-    @property
-    def glossary(self):
-        terms = self.config.get("glossary")
-        terms = list(DEFAULT_GLOSSARY if terms is None else terms)
-        if self.config.get("game_terms", True):
-            from gameterms import ALL_GAME_TERMS
-            terms += ALL_GAME_TERMS
-        return terms
 
     def status(self):
         now = time.time()
@@ -707,7 +639,9 @@ class Translator:
         if cached:
             return cached
         lang, out, used = self._run(text, mine, None, context, force_engine, guess, allow_ai)
-        if langdetect.same_language(lang, mine) or out.strip().lower() == text.lower():
+        if not used:
+            result = Result(None, "?", "")     # only names and game words
+        elif langdetect.same_language(lang, mine) or out.strip().lower() == text.lower():
             result = Result(None, lang or mine, used)
         else:
             result = Result(out, lang or guess or "?", used)
@@ -837,21 +771,24 @@ class Translator:
             raise NotConfigured("no translation engine is set up; open Settings")
         now = time.time()
         errors = []
+        line, kept = protect(text, self.glossary)
+        if kept and only_terms(line):
+            return source or guess or "?", text, ""     # "WTS [Runecloth]": nothing to translate
         for engine in engines:
             until, why = self.resting.get(engine.id, (0, ""))
             if until > now and not force_engine:
                 errors.append(f"{engine.name}: resting ({why})")
                 continue
-            line, kept = protect(text, self.glossary)
+            sent = line
             src = source
             if engine.kind == "mt":
-                line = slang.expand(line, source or guess)
+                sent = slang.expand(line, source or guess)
                 if engine.id == "mymemory" and not src:
                     src = guess
             self._take_call()
             started = time.time()
             try:
-                lang, out = engine.translate(line, target, src, context)
+                lang, out = engine.translate(sent, target, src, context)
                 if kept:
                     fixed = restore(out or "", kept)
                     if fixed is None:   # the engine lost a placeholder: translate as it is
