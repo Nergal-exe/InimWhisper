@@ -87,7 +87,7 @@
     }
     async get_state() {
       return { version: "mock", config: this.config, my_language: MINE, ui_language: this.config.ui_language === "en" ? "en" : "tr",
-        player: "Inim", status: "starting", languages: LANGS, engines: ENGINES, glossary_default: ["tank", "healer", "ZG"],
+        player: "Inim", status: "starting", languages: LANGS, engines: ENGINES,
         conversations: [...this.convs.values()].map((c) => ({ ...c })), translator: { chain: this.config.engines, resting: {}, usage: {} }, demo: false };
     }
     async poll() { const e = this.events; this.events = []; return e; }
@@ -135,6 +135,24 @@
     async retranslate(id) { return true; }
     async test_engine(id) { await new Promise((r) => setTimeout(r, 400)); return id === "gemini" ? { ok: false, error: "the key was rejected (HTTP 403)" } : { ok: true, text: "merhaba! zindan için biri var mı? tankımız eksik", ms: 412 }; }
     async save_settings(cfg) { Object.assign(this.config, cfg); return this.get_state(); }
+    // a short glossary for the preview; the real one comes from gameterms.py
+    async glossary_builtin() {
+      const t = (term, category, more) => ({ term, category, on: true, cased: false, note: "", key: term.toLowerCase().replace(/-/g, " "), ...more });
+      return [t("Tank", "core"), t("Healer", "core"), t("Need", "core", { cased: true }), t("Loot", "core"), t("Paladin", "classes"), t("Frost Mage", "specs"),
+        t("Night Elf", "races"), t("Gnomeregan", "dungeons"), t("Molten Core", "raids"), t("Stormwind", "cities"), t("Blessing of Kings", "paladin"),
+        t("Avenger's Shield", "paladin", { on: false }), t("Black Lotus", "alchemy"), t("BRD", "short", { note: "Blackrock Depths" }), t("UBRS", "short", { note: "Upper Blackrock Spire" })];
+    }
+    async get_glossary() {
+      this.glossary = this.glossary || { on: true, categories: ["core", "classes", "specs", "races", "dungeons", "raids", "cities", "paladin", "alchemy", "short", "custom"],
+        terms: [{ term: "Thunderfury", category: "custom", on: true, cased: false, note: "" }, ...(await this.glossary_builtin())] };
+      return JSON.parse(JSON.stringify(this.glossary));
+    }
+    async save_glossary(g) { this.glossary = { ...this.glossary, on: g.on, terms: JSON.parse(JSON.stringify(g.terms)) }; return true; }
+    async import_glossary(g) {
+      return { ok: true, file: "terms.csv", count: { added: 1, changed: 0, same: 2, skipped: 0 }, on: g.on, categories: this.glossary.categories,
+        terms: [{ term: "Sulfuras", category: "custom", on: true, cased: false, note: "" }, ...g.terms] };
+    }
+    async export_glossary(terms, fmt) { return { ok: true, path: `C:/Users/you/Documents/InimWhisper-glossary.${fmt}` }; }
     async set_contact(id, field, value) { const e = this.config.contacts[id] = this.config.contacts[id] || {}; if (!value) delete e[field]; else e[field] = value; return true; }
     async save_draft() { return true; }
     async flush() { return true; }
@@ -144,7 +162,7 @@
     async focus_wow() { return false; }
     async choose_wow_folder() { return { ok: true, path: "/Applications/World of Warcraft" }; }
     async open_screen_settings() { return true; }
-    async check_connection() { return { app: "1.4.4", screen_access: true, wow_window: [0, 0, 2880, 1800], picture: { size: [1296, 810], brightness: 41.2 }, strip_found: true, strip_read: true }; }
+    async check_connection() { return { app: "1.5.0", screen_access: true, wow_window: [0, 0, 2880, 1800], picture: { size: [1296, 810], brightness: 41.2 }, strip_found: true, strip_read: true }; }
     static tone(text) {
       if (/jaja|haha/i.test(text)) return { tone: "joking", tone_sure: true };
       if (/stp|please|por favor/i.test(text)) return { tone: "friendly", tone_sure: false };

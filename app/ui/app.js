@@ -83,7 +83,6 @@ function applyState(st) {
   S.status = st.status || S.status;
   S.languages = st.languages;
   S.engines = st.engines;
-  S.glossaryDefault = st.glossary_default || [];
   S.demo = st.demo;
   S.chain = st.translator.chain;
   S.resting = st.translator.resting;
@@ -439,7 +438,9 @@ function renderHead() {
 
 function hiddenLine(m) {
   const c = S.convs.get(m.conv);
-  return m.state === "same" && !S.cfg.show_untranslated && c && c.section === "channels";
+  if (m.state !== "same" || S.cfg.show_untranslated || !c || c.section !== "channels") return false;
+  // "WTS [Runecloth]" has only glossary words: nothing to translate, but not my language either
+  return !(m.lang === "?" && /\p{L}/u.test(m.text));
 }
 
 function renderLog() {
@@ -759,6 +760,7 @@ function engineReady(en, cfg) {
 function openSettings(page) {
   draft = JSON.parse(JSON.stringify(S.cfg));
   settingsPage = page || settingsPage;
+  glossaryReset();
   $("settings-note").textContent = "";
   renderSettings();
   $("settings").showModal();
@@ -767,7 +769,7 @@ function openSettings(page) {
 function renderSettings() {
   const pages = [
     ["general", T("tabGeneral"), pageGeneral], ["connection", T("tabConnection"), pageConnection],
-    ["engines", T("tabEngines"), pageEngines],
+    ["engines", T("tabEngines"), pageEngines], ["glossary", T("tabGlossary"), pageGlossary],
     ["replies", T("tabReplies"), pageReplies], ["alerts", T("tabAlerts"), pageAlerts],
     ["look", T("tabLook"), pageLook], ["features", T("tabFeatures"), pageFeatures],
     ["privacy", T("tabPrivacy"), pagePrivacy],
@@ -870,15 +872,6 @@ function pageEngines(box) {
   box.append(h("p", { text: T("enginesIntro") }));
   box.append(checkbox(T("offlineOnly"), () => !!draft.offline_only, (v) => { draft.offline_only = v; renderSettings(); }));
   if (draft.offline_only) box.append(h("p", { class: "hint", text: T("offlineOnlyHelp") }));
-  box.append(checkbox(T("gameTerms"), () => draft.game_terms !== false, (v) => { draft.game_terms = v; }));
-  box.append(h("p", { class: "hint", text: T("gameTermsHelp") }));
-  const terms = draft.glossary == null ? (S.glossaryDefault || []) : draft.glossary;
-  box.append(field(T("glossary"), h("textarea", {
-    value: terms.join(", "),
-    oninput: (e) => { draft.glossary = e.target.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 150); },
-  }), T("glossaryHelp")));
-  box.append(h("div", { class: "actions", style: "margin:2px 0 14px" }, h("button", { type: "button", class: "btn ghost small", text: T("glossaryReset"),
-    onclick: () => { draft.glossary = null; renderSettings(); } })));
   draft.engine_settings = draft.engine_settings || {};
   const order = [...(draft.engines || [])];
   const all = [...order.map((id) => S.engines.find((e) => e.id === id)).filter(Boolean),
@@ -990,6 +983,7 @@ function pagePrivacy(box) {
 }
 
 async function saveSettings() {
+  await saveGlossary();
   const st = await S.api.save_settings(draft);
   applyState(st);
   $("settings").close();
