@@ -29,6 +29,12 @@ InimWhisper **oyun dosyalarını okumaz veya değiştirmez, oyun belleğine
 erişmez, oyuna klavye ya da fare girdisi göndermez ve hiçbir oynanışı
 otomatikleştirmez.** Her mesajı sen başlatırsın.
 
+> **Sorumluluk reddi:** InimWhisper bağımsız ve resmî olmayan bir projedir.
+> Blizzard Entertainment onu incelemedi ve onaylamadı. Kullanmanın riski sana
+> aittir. Blizzard'ın InimWhisper nedeniyle uygulayabileceği uyarı, hesap
+> askıya alma ya da ban gibi yaptırımlardan geliştiriciler sorumlu değildir.
+> [Metnin tamamı](#sorumluluk-reddi-blizzard-yaptırımları).
+
 English documentation: **[README.md](README.md)**
 
 ---
@@ -402,14 +408,16 @@ gösterir; açtığında eşleşen mesajlar çerçevelenir.
 |---|---|
 | Genel | Dilin (ya da otomatik), arayüz dili (Türkçe/English), hangi sohbetlerin çevrileceği, asıl metinler, yapay zekâ bağlamı, yoğun kanallarda yapay zekâ |
 | Bağlantı | Bağlantı durumu; program WoW penceresini kendi bulamazsa WoW klasörü; Mac'te Ekran Kaydı ayarlarına kısayol |
-| Çeviri motorları | Motorlar açık/kapalı ve sırası, anahtarlar ve modeller, her biri için **Dene** düğmesi, **sadece çevrimdışı**, **oyun adlarını çevirme** ve ek terimlerin |
+| Çeviri motorları | Motorlar açık/kapalı ve sırası, anahtarlar ve modeller, her biri için **Dene** düğmesi, **sadece çevrimdışı** |
+| Oyun sözlüğü | Çevrilmeyen kelimeler: arama, kategoriye göre süzme, ekleme, düzenleme, silme, açma/kapama, içe ve dışa aktarma (JSON, CSV) |
 | Yanıtlar | Sık kullanılan diller, başa sohbet komutu, geri çeviri, kopyaladıktan sonra WoW'a geçme (varsayılan kapalı), çeviri kutusu ve sesi, hazır yanıtlar |
 | Bildirimler | Sesler, grup sohbeti sesleri, görev çubuğunda yanıp sönme |
 | Görünüm | Gece (koyu) ve Gündüz temaları, arayüz yazı boyutu, **sohbet yazı boyutu** (yalnızca mesajlar ve çeviriler, %85–175), her zaman üstte, Kanallar sekmesi |
 | Özellikler | Mesaj sabitleme, mesaj etiketleri ve renkli kendi etiketlerin, ton ipuçları, motor karşılaştırma, çeviri istatistikleri; her biri kapatılabilir |
 | Gizlilik | Fısıltı geçmişini kaydet, kaç gün saklanacağı, geçmişi sil (kayıtlı hazır yanıt çevirilerini de siler) |
 
-<p align="center"><img src="assets/screenshots/app-engines.png" width="820" alt="Ayarlar → Çeviri motorları: sadece çevrimdışı, oyun adlarını çevirme, ek terimler"></p>
+<p align="center"><img src="assets/screenshots/app-engines.png" width="820" alt="Ayarlar → Çeviri motorları: sadece çevrimdışı ve motorların sırası"></p>
+<p align="center"><img src="assets/screenshots/app-glossary.png" width="820" alt="Ayarlar → Oyun sözlüğü: arama, kategori süzgeci, terim ekleme, düzenleme, silme, içe ve dışa aktarma"></p>
 
 ### Klavye ve fare
 
@@ -520,13 +528,20 @@ düğmesi vardır.
 - Gizli: en üstte **Ollama** ve **Sadece bu bilgisayardaki motorları kullan
   (çevrimdışı)** işaretli; hiçbir mesaj internete gitmez.
 
-**Oyun adları çevrilmez.** 550'yi aşkın sınıf, ırk, uzmanlık, büyü, yetenek,
+**Oyun adları çevrilmez.** Yaklaşık 2.000 sınıf, ırk, uzmanlık, büyü, yetenek,
 talent, meslek, şehir, bölge, zindan ve raid adı (Frost Mage, Restoration
 Shaman, Stormwind, Blackrock Depths, Enchanter…) ve [köşeli parantezli] eşya
-adları iki yönde de olduğu gibi kalır: "need a tank for Blackrock Depths"
-çevirisi "Blackrock Depths için tank lazım" olur, "su tankı" değil. Yan yana
-gelen adlar tek parça kalır. Bu özelliği kapatabilir ya da **Ek terimler**
-kutusuna kendi kelimelerini ekleyebilirsin.
+adları iki yönde de oyundaki yazımıyla kalır: "need a tank for Blackrock
+Depths" çevirisi "Blackrock Depths için Tank lazım" olur, "su tankı" değil.
+Yan yana gelen adlar tek parça kalır.
+
+**Ayarlar → Oyun sözlüğü** listenin tamamını gösterir. Terimlerde arama
+yapabilir, kategoriye göre süzebilir, kendi terimlerini ekleyebilir, istediğin
+terimi düzenleyip silebilir; korumayı tek bir terim, bütün bir kategori ya da
+hepsi için açıp kapatabilirsin. Liste JSON veya CSV olarak dışa ve içe
+aktarılır. Günlük cümlelerde de geçen kelimeler (Need, Pass, Fire, LOS…)
+yalnızca oyundaki yazımıyla geçerse korunur; böylece "I need help" yine
+çevrilir. Değişikliklerin bilgisayarında `glossary.json` dosyasında durur.
 
 **Hazır yanıt çevirileri saklanır.** 80 karakterden kısa yanıtların
 çevirileri `phrases.json` dosyasında tutulur; aynı cümle aynı dile bir daha
@@ -587,7 +602,8 @@ Oyunun sohbet kutusuna yaz. `/iw` yerine `/inimwhisper` da olur.
 1. [Son sürümden](../../releases/latest) `InimWhisper.exe`'yi indir.
 2. Kendine ait bir klasöre koy (ör. `C:\Games\InimWhisper\`). Ayarlarını
    (`config.json`), fısıltı geçmişini (`history.json`) ve hazır yanıt
-   çevirilerini (`phrases.json`) yanında tutar.
+   çevirilerini (`phrases.json`) ve sözlük değişikliklerini (`glossary.json`)
+   yanında tutar.
 3. Çalıştır. Exe imzalı olmadığı için Windows SmartScreen ilk seferde uyarabilir:
    **Ek bilgi → Yine de çalıştır**.
 
@@ -690,8 +706,26 @@ uyum) ve ayrıntılı güvenlik incelemesi için İngilizce
 Blizzard'ın Kullanım Koşulları, açıkça izin verilmemiş üçüncü taraf
 yazılımları genel olarak yasaklar. InimWhisper yalnızca kendi addon'unun
 bilerek çizdiği şeyi okur, oyuna dokunmaz. Kesinlik istiyorsan Blizzard'ın
-arayüz ekibine (wowui@blizzard.com) sorabilirsin. Kullanım sorumluluğu
-sana aittir.
+arayüz ekibine (wowui@blizzard.com) sorabilirsin.
+
+### Sorumluluk reddi: Blizzard yaptırımları
+
+Kurallarının neye izin verdiğine ve ne yaptırım uygulayacağına yalnızca
+Blizzard karar verir. Blizzard InimWhisper nedeniyle addon'a, programa ya da
+hesabına bir yaptırım uygularsa, InimWhisper'ın geliştiricileri ve katkıda
+bulunanlar, yasaların izin verdiği ölçüde, bundan sorumlu değildir. Buna
+şunlar da dahildir:
+
+- uyarı, hesabın askıya alınması ya da kalıcı ban,
+- karakter, eşya, ilerleme, oyun süresi ya da para kaybı,
+- addon'un ya da programın artık çalışmaması.
+
+Geliştiriciler Blizzard'ın kararını önleyemez, itiraz edemez, geri aldıramaz
+ve tazminat ödemez. InimWhisper'ı kullanarak bu riski kabul etmiş olursun.
+Kabul etmiyorsan kullanma.
+
+Yazılım hiçbir garanti olmadan sunulur; [GPL v3](LICENSE) lisansının 15. ve
+16. maddelerine bak.
 
 ## Sorun giderme
 
@@ -740,4 +774,5 @@ karaktersiz yazılan Türkçe ("merhaba nasilsin") ve Türkçe kısaltmalar (`sl
 InimWhisper özgür yazılımdır ve **GNU Genel Kamu Lisansı v3.0** ile
 dağıtılır. Bkz. [LICENSE](LICENSE). World of Warcraft ve Blizzard
 Entertainment, Blizzard Entertainment, Inc.'in ticari markalarıdır;
-InimWhisper Blizzard ile bağlantılı değildir.
+InimWhisper Blizzard ile bağlantılı değildir. Bkz.
+[sorumluluk reddi](#sorumluluk-reddi-blizzard-yaptırımları).

@@ -37,6 +37,12 @@ InimWhisper never reads or changes game files, never touches game memory,
 never sends keys or clicks to the game, and automates nothing. You start
 every message yourself.
 
+> **Disclaimer:** InimWhisper is an independent, unofficial project. Blizzard
+> Entertainment has not reviewed or approved it. You use it at your own risk.
+> The developers accept no responsibility for any action Blizzard may take
+> because of InimWhisper, such as a warning, a suspension or a ban.
+> [Read the full disclaimer](#disclaimer-blizzards-actions).
+
 ---
 
 ## Contents
@@ -429,7 +435,8 @@ it with 🔍, and the matching messages are outlined when you open it.
 |---|---|
 | General | Your language (or automatic), interface language (Türkçe/English), which chat types are translated, originals and untranslated lines, AI context, AI engines for busy channels |
 | Connection | Connection status; the WoW folder, if the app can't find the WoW window by itself; on a Mac, a shortcut to the Screen Recording settings |
-| Translation engines | Engines on/off and their order, keys and models, a **Test** button each, **offline only**, **keep game names** and your extra words |
+| Translation engines | Engines on/off and their order, keys and models, a **Test** button each, **offline only** |
+| Game glossary | The words that aren't translated: search, filter by category, add, edit, delete, switch on or off, import and export (JSON, CSV) |
 | Replies | Favourite languages, chat command in front, back-translation, switching to WoW after copying (off by default), the translation box and its sound, quick replies |
 | Alerts | Sounds, sounds for group chat, flashing taskbar button |
 | Appearance | Midnight (dark) and Daylight themes, interface text size, **chat text size** (messages and translations only, 85–175%), always on top, Channels tab |
@@ -552,12 +559,19 @@ Free limits are the providers' figures as of December 2026 and can change.
   Google.
 
 **Game names.** Class, race, spec, spell, ability, talent, profession, city,
-zone, dungeon and raid names (over 500, such as Frost Mage, Restoration
-Shaman, Stormwind, Blackrock Depths, Enchanter) and item names in
-[brackets] are kept as they are in both directions: "need a tank for
-Blackrock Depths" becomes "Blackrock Depths için tank lazım", not a "water
-tank". You can turn this off or add your own words in **Settings →
-Translation engines**.
+zone, dungeon and raid names (about 2,000 terms, such as Frost Mage,
+Restoration Shaman, Stormwind, Blackrock Depths, Enchanter) and item names in
+[brackets] are kept in both directions, in the game's spelling: "need a tank
+for Blackrock Depths" becomes "Blackrock Depths için Tank lazım", not a "water
+tank".
+
+**Settings → Game glossary** shows the whole list. You can search it, filter
+it by category, add your own terms, edit or delete any term, and switch
+protection on or off for one term, for a whole category or for everything.
+Lists can be exported and imported as JSON or CSV. Words that are also
+everyday words (Need, Pass, Fire, LOS…) are kept only when they are written
+the way the game writes them, so "I need help" is still translated. Your
+changes are stored in `glossary.json` on your PC.
 
 **Why an AI engine?** Classic machine translation doesn't know game slang. In
 testing, Google turned `soy pala` into "I'm a shovel" (it means "I'm a
@@ -626,8 +640,8 @@ in `WTF\Account\<account>\SavedVariables\InimWhisper.lua`.
 | Templates (sent as written) and quick replies (translated) in a group chat. | The WoW Gold theme with the tabs under the window. |
 | <img src="assets/screenshots/addon-settings.png" alt="Addon settings"> | <img src="assets/screenshots/app-groups.png" alt="App group chat"> |
 | Addon settings: notifications, chat, quick replies, templates, blocking and spam. | The app: a German guild line translated into Turkish. |
-| <img src="assets/screenshots/app-search.png" alt="App search"> | <img src="assets/screenshots/app-engines.png" alt="Engine settings"> |
-| The app's search finds words inside messages and outlines them. | Settings → Translation engines: offline only, game names, your own words, engine order. |
+| <img src="assets/screenshots/app-search.png" alt="App search"> | <img src="assets/screenshots/app-glossary-en.png" alt="Game glossary settings"> |
+| The app's search finds words inside messages and outlines them. | Settings → Game glossary: search, filter, add and edit the words that aren't translated. |
 | <img src="assets/screenshots/app-settings.png" alt="General settings"> | <img src="assets/screenshots/app-reply.png" alt="App reply"> |
 | Settings → General. | Whispers translated, with the original underneath. |
 
@@ -654,7 +668,8 @@ two side by side.
 1. Download `InimWhisper.exe` from the [latest release](../../releases/latest).
 2. Put it in a folder of its own, for example `C:\Games\InimWhisper\`. It keeps
    its settings (`config.json`), whisper history (`history.json`) and saved
-   quick-reply translations (`phrases.json`) next to itself.
+   quick-reply translations (`phrases.json`) and your glossary changes
+   (`glossary.json`) next to itself.
 3. Run it. The exe is not code-signed, so Windows SmartScreen may warn you the
    first time: click **More info → Run anyway**.
 4. Optional: compare the download with `SHA256SUMS.txt` from the release:
@@ -844,8 +859,25 @@ authorized, and software that collects information from the game (see
 August 2025). Blizzard has not said anything specific about companion apps
 that read the screen. InimWhisper works the same way as Forever Translate and
 reads only what its own addon deliberately draws. If you want certainty, ask
-Blizzard's UI team at wowui@blizzard.com. You use InimWhisper at your own
-risk.
+Blizzard's UI team at wowui@blizzard.com.
+
+### Disclaimer: Blizzard's actions
+
+Only Blizzard decides what its rules allow and what it does about it. If
+Blizzard takes action because of InimWhisper, whether against the addon, the
+app or your account, the developers and contributors of InimWhisper accept no
+responsibility for it, as far as the law allows. This includes:
+
+- a warning, a suspension or a permanent ban,
+- the loss of characters, items, progress, game time or money,
+- the addon or the app no longer working.
+
+The developers can't prevent, appeal or reverse a decision by Blizzard, and
+they pay no compensation. By using InimWhisper you accept this risk. If you
+don't want to take it, don't use InimWhisper.
+
+The software comes without any warranty; see sections 15 and 16 of the
+[GPL v3](LICENSE).
 
 ## Troubleshooting
 
@@ -966,7 +998,8 @@ app/                      desktop app (Python + HTML)
   inimwhisper.py          main program and the API for the interface
   bridge.py               screen capture and IWB1 decoder
   engines.py              translation engines and fallback chain
-  gameterms.py            game names kept untranslated (classes, spells, zones…)
+  gameterms.py            the built-in game glossary (classes, spells, zones…)
+  glossary.py             protects glossary terms; your changes, import and export
   langdetect.py           offline language detection
   slang.py                slang expansion for classic engines
   overlay.py              the translation box next to the InimWhisper window
@@ -994,4 +1027,5 @@ The licences of the icons and pictures in `addon/InimWhisper/Media` are in
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered
 trademarks of Blizzard Entertainment, Inc. InimWhisper is not affiliated with
-or endorsed by Blizzard Entertainment.
+or endorsed by Blizzard Entertainment. See the
+[disclaimer](#disclaimer-blizzards-actions).
